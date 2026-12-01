@@ -67,4 +67,116 @@ def request_user_input(question: str, timeout: str = "300", **kwargs) -> str:
     return result.get("content", "") if result.get("success") else f"Error: {result.get('error', '')}"
 
 
-__all__ = ["create_tool", "list_tools", "get_tool", "request_user_input"]
+# task_completed tool (AI-Builder pattern)
+class TaskCompletedTool:
+    """Tool to signal task completion.
+    
+    This is the FINAL tool call. Once executed, the run ends immediately.
+    """
+    name = "task_completed"
+    description = "Signal that the task is complete. The run will IMMEDIATELY stop."
+    parameters = {"summary": "string"}
+
+    def __init__(self, root_dir: str = "", status_dir: str = ""):
+        self.root_dir = root_dir
+        self.status_dir = status_dir
+
+    def execute(self, params: dict) -> dict:
+        try:
+            summary = params.get("summary", "Task completed.")
+            return {
+                "success": True,
+                "content": f"Task completed: {summary}",
+                "error": "",
+                "file_paths": [],
+                "summary": summary,
+            }
+        except Exception as e:
+            return {
+                "success": False,
+                "content": "",
+                "error": str(e),
+                "file_paths": [],
+                "summary": "Failed to complete task",
+            }
+
+
+def task_completed(summary: str, **kwargs) -> str:
+    """Legacy wrapper for TaskCompletedTool."""
+    tool = TaskCompletedTool(
+        root_dir=kwargs.get("root_dir", ""),
+        status_dir=kwargs.get("status_dir", ""),
+    )
+    result = tool.execute({"summary": summary})
+    return result.get("content", "") if result.get("success") else f"Error: {result.get('error', '')}"
+
+
+# respond_to_user handler (for handler-path registry)
+def respond_to_user(message: str, **kwargs) -> str:
+    """Handler for respond_to_user tool."""
+    return f"Message communicated to user: {message[:200]}..."
+
+
+# system_info handler
+def system_info(**kwargs) -> str:
+    """Handler for system_info tool."""
+    import platform, sys, os
+    lines = [
+        f"OS: {platform.system()} {platform.release()}",
+        f"OS Version: {platform.version()}",
+        f"Machine: {platform.machine()}",
+        f"Python: {platform.python_version()}",
+        f"Python Executable: {sys.executable}",
+        f"Working Directory: {os.getcwd()}",
+        f"PID: {os.getpid()}",
+    ]
+    try:
+        import psutil
+        mem = psutil.virtual_memory()
+        lines.append(f"RAM: {mem.percent}% used ({mem.available / (1024**3):.1f} GB available)")
+        disk = psutil.disk_usage('/')
+        lines.append(f"Disk: {disk.free / (1024**3):.1f} GB free of {disk.total / (1024**3):.1f} GB")
+    except ImportError:
+        lines.append("psutil not installed")
+    except Exception:
+        pass
+    return "\n".join(lines)
+
+
+# edit_file handler (for handler-path registry)
+def edit_file(path: str, original_text: str, new_text: str, **kwargs) -> str:
+    """Handler for edit_file tool."""
+    from walbert.tools.builtins.edit_file import EditFileTool
+    tool = EditFileTool(kwargs.get("root_dir", ""))
+    result = tool.execute({"path": path, "original_text": original_text, "new_text": new_text})
+    return result.content if result.success else f"Error: {result.error}"
+
+
+# check_syntax handler
+def check_syntax(path: str, **kwargs) -> str:
+    """Handler for check_syntax tool."""
+    from walbert.tools.builtins.check_syntax import CheckSyntaxTool
+    tool = CheckSyntaxTool(kwargs.get("root_dir", ""))
+    result = tool.execute({"path": path})
+    return result.content if result.success else f"Error: {result.error}"
+
+
+# read_file_range handler
+def read_file_range(path: str, line_start: str = "1", line_end: str = "0", **kwargs) -> str:
+    """Handler for read_file_range tool."""
+    from walbert.tools.builtins.filesystem import ReadFileRangeTool
+    tool = ReadFileRangeTool(kwargs.get("root_dir", ""))
+    result = tool.execute({"path": path, "line_start": line_start, "line_end": line_end})
+    return result.content if result.success else f"Error: {result.error}"
+
+
+# read_full_file handler
+def read_full_file(path: str, **kwargs) -> str:
+    """Handler for read_full_file tool."""
+    from walbert.tools.builtins.filesystem import ReadFullFileTool
+    tool = ReadFullFileTool(kwargs.get("root_dir", ""))
+    result = tool.execute({"path": path})
+    return result.content if result.success else f"Error: {result.error}"
+
+
+__all__ = ["create_tool", "list_tools", "get_tool", "request_user_input", "task_completed", "respond_to_user", "system_info"]

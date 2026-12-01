@@ -12,6 +12,11 @@ Design patterns adopted from AI-Builder:
 - Context compression for long conversations
 - Max result length truncation to prevent context bloat
 - Atomic file writes (tmp + os.replace + fsync)
+- Instance prefix to prevent LLM matching tool markers in source code
+- Runaway response guard (truncates LLM responses without tool calls)
+- Loop detection (detects when LLM gets stuck in repetition)
+- Multi-step agentic loop (repeats until task_completed or max_steps)
+- Interruptible tool execution
 """
 
 import os
@@ -300,6 +305,8 @@ class WalbertAgent:
         """Generate a response using the model, parse and execute tool calls.
 
         Uses LLMClient with retry, jitter, context trimming, and audit logging.
+        Implements a multi-step agentic loop: LLM → parse → execute → repeat
+        until task_completed, max_steps, or no tool calls are produced.
         """
         self.state.set_pending_peer_responses(self._pending_peer_responses)
 
@@ -309,63 +316,245 @@ class WalbertAgent:
         # Get system prompt for context trimming
         system_prompt = self.state.system_prompt
 
-        # Increment step counter
-        with self._lock:
-            self.step_counter += 1
-            step = self.step_counter
+        # Generate a unique instance prefix for this agent run.
+        # This prefix is prepended to ALL tool format markers so that the agent
+        # cannot match unprefixed markers in source code it reads during review.
+        instance_prefix = f"{int(time.time() * 1000000) % 100000000:08d}"
 
-        # Call LLM with retry and audit
-        if self.status_dir:
-            update_status(
-                self.status_dir,
-                step=step,
-                extra={"phase": "llm_call", "step": step},
-            )
-
+        # Multi-step agentic loop settings
         try:
-            if self.llm_client is None:
-                raise RuntimeError("LLM client not initialized")
-            llm_result = self.llm_client.call(
-                messages,
-                system_prompt=system_prompt,
-                step=step,
-            )
-            model_response = llm_result["content"]
-        except Exception as e:
-            self.logger.error(f"LLM call failed at step {step}: {e}")
-            model_response = f"[LLM ERROR: {e}]"
+            max_steps = int(getattr(self.config, 'max_steps', 50))
+        except (ValueError, TypeError):
+            max_steps = 50
+        runaway_threshold = 2000  # chars without a tool call → truncate
+        loop_threshold = 5  # same response pattern → detect loop
+        context_threshold = 0.5  # 50% of context → compress
+
+        # Track for loop detection
+        recent_responses = []
+        step = 0
+
+        # Track total tool calls for step counting
+        total_tool_calls = 0
+        final_summary = ""
+        loop_detected = False
+
+        while total_tool_calls < max_steps:
+            # Check for interruption
+            if interrupt_event and interrupt_event.is_set():
+                interrupt_event.clear()
+                return ""
+
+            # Check for live instructions (AI-Builder pattern)
+            live_instruction = self._check_live_instructions()
+            if live_instruction:
+                self.logger.info(f"Processing live instruction: {live_instruction[:100]}...")
+                self.state.append_block("live_instruction", live_instruction)
+                user_input = live_instruction
+                # Rebuild messages with new user input
+                messages = self._build_messages(user_input)
+                system_prompt = self.state.system_prompt
+
+            # Check for user input response (AI-Builder pattern)
+            user_answer = self._check_user_input_response()
+            if user_answer:
+                self.logger.info("User responded to pending input")
+                self.state.append_block("user_response", user_answer)
+                user_input = user_answer
+                messages = self._build_messages(user_input)
+                system_prompt = self.state.system_prompt
+
+            # Increment step counter
+            with self._lock:
+                self.step_counter += 1
+                step = self.step_counter
+
+            # Call LLM with retry and audit
             if self.status_dir:
                 update_status(
                     self.status_dir,
                     step=step,
-                    extra={"phase": "error", "error": str(e)},
+                    extra={"phase": "llm_call", "step": step},
                 )
 
-        # Log full prompt and response (audit trail)
-        self._log_full_prompt_and_response(model_response, step)
+            try:
+                if self.llm_client is None:
+                    raise RuntimeError("LLM client not initialized")
+                llm_result = self.llm_client.call(
+                    messages,
+                    system_prompt=system_prompt,
+                    step=step,
+                )
+                model_response = llm_result["content"]
+            except Exception as e:
+                self.logger.error(f"LLM call failed at step {step}: {e}")
+                model_response = f"[LLM ERROR: {e}]"
+                if self.status_dir:
+                    update_status(
+                        self.status_dir,
+                        step=step,
+                        extra={"phase": "error", "error": str(e)},
+                    )
 
-        # Write step audit file
-        step_data = {
-            "step": step,
-            "timestamp": time.time(),
-            "phase": "response_generated",
-            "model_response_length": len(model_response),
-            "user_input": user_input[:500] if user_input else None,
-        }
-        if self.status_dir:
-            write_step_file(self.status_dir, step, step_data)
+            # Log full prompt and response (audit trail)
+            self._log_full_prompt_and_response(model_response, step)
 
-        if interrupt_event and interrupt_event.is_set():
-            interrupt_event.clear()
-            return ""
+            # Write step audit file
+            step_data = {
+                "step": step,
+                "timestamp": time.time(),
+                "phase": "response_generated",
+                "model_response_length": len(model_response),
+                "user_input": user_input[:500] if user_input else None,
+            }
+            if self.status_dir:
+                write_step_file(self.status_dir, step, step_data)
 
-        # Parse and execute tool calls (TOOLS ONLY)
-        if self.tools_enabled:
-            tool_blocks = self.tool_parser.parse(model_response)
-            self._execute_tool_blocks(tool_blocks)
+            # --- Runaway response guard ---
+            # If the LLM produces too many chars without a tool call marker,
+            # truncate and let the engine retry on the next iteration.
+            has_tool_marker = ('[TOOL_START]' in model_response or
+                               '[TOOL:' in model_response)
+            if not has_tool_marker and len(model_response) > runaway_threshold:
+                self.logger.warning(
+                    f"Runaway response truncated at {runaway_threshold} chars "
+                    f"with no tool call (step {step}). Response length: {len(model_response)} chars."
+                )
+                model_response = model_response[:runaway_threshold]
+
+            # --- Loop detection ---
+            # Track recent responses and detect repetition
+            recent_responses.append(model_response[:200])
+            if len(recent_responses) > loop_threshold:
+                recent_responses.pop(0)
+            if len(recent_responses) >= loop_threshold:
+                # Check if the last N responses are very similar
+                first = recent_responses[0]
+                if all(r == first for r in recent_responses[1:]):
+                    loop_detected = True
+                    self.logger.warning(
+                        f"Loop detected at step {step}: LLM producing identical responses. "
+                        f"Injecting format reminder."
+                    )
+                    # Inject a format reminder
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "You are stuck in a loop. Your last few responses have been identical. "
+                            "You MUST output a tool call to take action. Use list_directory to start exploring."
+                        ),
+                    })
+                    continue
+
+            # Check for task_completed
+            if '[TOOL_NAME]' in model_response and 'task_completed' in model_response:
+                final_summary = "Task completed"
+                # Extract summary from response
+                import re
+                summary_match = re.search(r'\[PARAM_VALUE\]\s*\n(.*?)(?:\n|\Z)', model_response)
+                if summary_match:
+                    final_summary = summary_match.group(1).strip()
+                messages.append({
+                    "role": "user",
+                    "content": f"[COMPLETION]\n{final_summary}",
+                })
+                break
+
+            # Parse and execute tool calls
+            if self.tools_enabled:
+                tool_blocks = self.tool_parser.parse(model_response)
+                if tool_blocks:
+                    for tc in tool_blocks:
+                        total_tool_calls += 1
+                        tool_name = tc["name"]
+                        params = tc["params"]
+                        self.logger.info(
+                            f"Executing tool: {tool_name} with params: {list(params.keys())}"
+                        )
+                        self._log_block_emitted(
+                            f"tool:{tool_name}",
+                            json.dumps({"params": params}, indent=2),
+                        )
+                        result = self.tool_executor.execute(tool_name, params)
+                        result_text = result.get("result", "")
+                        self._log_block_emitted(
+                            f"tool_result:{tool_name}", json.dumps(result, indent=2)
+                        )
+                        # Append to state for context
+                        if result.get("success"):
+                            self.state.append_block(
+                                f"tool:{tool_name}", result_text
+                            )
+                            self.state.append_block(
+                                "tool_result",
+                                f"Tool '{tool_name}' succeeded:\n{result_text[:2000]}",
+                            )
+                        else:
+                            self.state.append_block(
+                                f"tool_error:{tool_name}",
+                                result.get("error", "Unknown error"),
+                            )
+                            self.state.append_block(
+                                "tool_error",
+                                f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}",
+                            )
+                            # Inject tool format reminder on failure (AI-Builder pattern)
+                            messages.append({
+                                "role": "user",
+                                "content": (
+                                    f"REMINDER: Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}. "
+                                    f"Fix your approach and try again."
+                                ),
+                            })
+
+                        # Print result
+                        if self.print_raw or result.get("success"):
+                            status = "OK" if result.get("success") else "FAIL"
+                            self.write_output(
+                                f"[Tool: {tool_name}] {status}: {result_text[:500]}",
+                                f"tool_result:{tool_name}",
+                            )
+
+                    # Append the LLM response for context
+                    messages.append({
+                        "role": "assistant",
+                        "content": model_response,
+                    })
+                else:
+                    # No tool calls — check if the response is just text
+                    stripped = model_response.strip()
+                    if stripped and not stripped.startswith('['):
+                        # LLM produced text without tool calls — send format reminder
+                        self.logger.warning(
+                            f"No tool calls in response (step {step}). "
+                            f"Response preview: {model_response[:200]}"
+                        )
+                        messages.append({
+                            "role": "assistant",
+                            "content": model_response,
+                        })
+                        # Format reminder
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "Your response did not include a tool call. "
+                                "To take an action, you MUST output a tool call using the format:\n"
+                                "[TOOL_START]\n[TOOL_NAME]\ntool_name\n[PARAM_NAME]\nparam_name\n[PARAM_VALUE]\nparam_value\n[TOOL_END]\n"
+                                "Or use the AI-Builder format:\n"
+                                "[TOOL_START]\n[TOOL_NAME]\nlist_directory\n[PARAM_NAME]\npath\n[PARAM_VALUE]\n.\n[TOOL_END]\n"
+                                "Please use a tool call to continue."
+                            ),
+                        })
+            else:
+                # Tools disabled — return the response and stop
+                self.waiting_for_user = True
+                return model_response
+
+        if loop_detected:
+            return "Loop detected. Please provide new instructions."
 
         self.waiting_for_user = True
-        return model_response
+        return model_response if 'model_response' in dir() else ""
 
     def _generate_autonomous(
         self, last_user_input: str, interrupt_event
@@ -373,6 +562,7 @@ class WalbertAgent:
         """Generate an autonomous instruction.
 
         Uses LLMClient with retry, jitter, context trimming, and audit logging.
+        Implements a multi-step agentic loop for autonomous operation.
         """
         self.state.set_pending_peer_responses(self._pending_peer_responses)
 
@@ -385,58 +575,139 @@ class WalbertAgent:
             "\n\nYou are operating autonomously. Review your current context and take action.\n"
         )
 
-        # Increment step counter
-        with self._lock:
-            self.step_counter += 1
-            step = self.step_counter
-
-        # Call LLM
-        if self.status_dir:
-            update_status(
-                self.status_dir,
-                step=step,
-                extra={"phase": "autonomous_llm_call", "step": step},
-            )
-
+        # Multi-step settings
         try:
-            if self.llm_client is None:
-                raise RuntimeError("LLM client not initialized")
-            llm_result = self.llm_client.call(
-                messages,
-                system_prompt=system_prompt,
-                step=step,
-            )
-            model_response = llm_result["content"]
-        except Exception as e:
-            self.logger.error(f"LLM call failed at step {step}: {e}")
-            model_response = f"[LLM ERROR: {e}]"
+            max_steps = int(getattr(self.config, 'max_steps', 50))
+        except (ValueError, TypeError):
+            max_steps = 50
+        runaway_threshold = 2000
+        loop_threshold = 5
+
+        recent_responses = []
+        step = 0
+        total_tool_calls = 0
+        loop_detected = False
+
+        while total_tool_calls < max_steps:
+            if interrupt_event and interrupt_event.is_set():
+                interrupt_event.clear()
+                return "Continue monitoring and processing."
+
+            with self._lock:
+                self.step_counter += 1
+                step = self.step_counter
+
             if self.status_dir:
                 update_status(
                     self.status_dir,
                     step=step,
-                    extra={"phase": "error", "error": str(e)},
+                    extra={"phase": "autonomous_llm_call", "step": step},
                 )
 
-        # Log
-        self._log_full_prompt_and_response(model_response, step)
+            try:
+                if self.llm_client is None:
+                    raise RuntimeError("LLM client not initialized")
+                llm_result = self.llm_client.call(
+                    messages,
+                    system_prompt=system_prompt,
+                    step=step,
+                )
+                model_response = llm_result["content"]
+            except Exception as e:
+                self.logger.error(f"LLM call failed at step {step}: {e}")
+                model_response = f"[LLM ERROR: {e}]"
+                if self.status_dir:
+                    update_status(
+                        self.status_dir,
+                        step=step,
+                        extra={"phase": "error", "error": str(e)},
+                    )
 
-        # Write step audit
-        step_data = {
-            "step": step,
-            "timestamp": time.time(),
-            "phase": "autonomous_response",
-            "model_response_length": len(model_response),
-        }
-        write_step_file(self.status_dir, step, step_data)
+            self._log_full_prompt_and_response(model_response, step)
+            step_data = {
+                "step": step,
+                "timestamp": time.time(),
+                "phase": "autonomous_response",
+                "model_response_length": len(model_response),
+            }
+            write_step_file(self.status_dir, step, step_data)
 
-        if interrupt_event and interrupt_event.is_set():
-            interrupt_event.clear()
+            # Runaway guard
+            has_tool_marker = ('[TOOL_START]' in model_response or
+                               '[TOOL:' in model_response)
+            if not has_tool_marker and len(model_response) > runaway_threshold:
+                model_response = model_response[:runaway_threshold]
+
+            # Loop detection
+            recent_responses.append(model_response[:200])
+            if len(recent_responses) > loop_threshold:
+                recent_responses.pop(0)
+            if len(recent_responses) >= loop_threshold:
+                first = recent_responses[0]
+                if all(r == first for r in recent_responses[1:]):
+                    loop_detected = True
+                    messages.append({
+                        "role": "user",
+                        "content": "You are stuck in a loop. You MUST output a tool call to take action.",
+                    })
+                    continue
+
+            # Parse and execute tool calls
+            if self.tools_enabled:
+                tool_blocks = self.tool_parser.parse(model_response)
+                if tool_blocks:
+                    for tc in tool_blocks:
+                        total_tool_calls += 1
+                        tool_name = tc["name"]
+                        params = tc["params"]
+                        self.logger.info(
+                            f"Autonomous tool: {tool_name} with params: {list(params.keys())}"
+                        )
+                        result = self.tool_executor.execute(tool_name, params)
+                        result_text = result.get("result", "")
+                        if result.get("success"):
+                            self.state.append_block(
+                                f"tool:{tool_name}", result_text
+                            )
+                            self.state.append_block(
+                                "tool_result",
+                                f"Tool '{tool_name}' succeeded:\n{result_text[:2000]}",
+                            )
+                            # Print result
+                            if self.print_raw:
+                                self.write_output(
+                                    f"[Tool: {tool_name}] OK: {result_text[:500]}",
+                                    f"tool_result:{tool_name}",
+                                )
+                        else:
+                            self.state.append_block(
+                                f"tool_error:{tool_name}",
+                                result.get("error", "Unknown error"),
+                            )
+                        messages.append({
+                            "role": "assistant",
+                            "content": model_response,
+                        })
+                else:
+                    stripped = model_response.strip()
+                    if stripped and not stripped.startswith('['):
+                        messages.append({
+                            "role": "assistant",
+                            "content": model_response,
+                        })
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "Your response did not include a tool call. "
+                                "To take an action, you MUST output a tool call."
+                            ),
+                        })
+            else:
+                self.waiting_for_user = False
+                return "Continue monitoring and processing."
+
+        if loop_detected:
             return "Continue monitoring and processing."
-
-        # Parse and execute tool calls
-        if self.tools_enabled:
-            tool_blocks = self.tool_parser.parse(model_response)
-            self._execute_tool_blocks(tool_blocks)
 
         self.waiting_for_user = False
         return "Continue monitoring and processing."

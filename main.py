@@ -10,6 +10,7 @@ import logging
 import json
 import threading
 import queue
+import time
 
 from walbert.agent import WalbertAgent
 from walbert.config import Config
@@ -57,6 +58,7 @@ def load_config() -> Config:
                 custom_model_name=config_data.get('custom_model_name', ''),
                 custom_verify_ssl=config_data.get('custom_verify_ssl', True),
                 timeout=int(config_data.get('timeout', 300)),
+                max_steps=int(config_data.get('max_steps', 50)),
                 )
     except FileNotFoundError:
         logger.error("instance/config.json not found")
@@ -315,6 +317,142 @@ def run_main_loop(agent, input_queue, interrupt_event):
         agent.shutdown()
 
 
+def run_autonomous_loop(agent, input_queue, interrupt_event):
+    """Run the main autonomous loop with user input support.
+
+    This is the primary entry point for autonomous operation:
+    1. Starts llama-server in background
+    2. Enters a loop that alternates between:
+       - Processing user input (commands, messages, live instructions)
+       - Running autonomous cycles (_generate_autonomous)
+    3. Handles KeyboardInterrupt for clean shutdown
+    """
+    try:
+        # Start the conversation (starts llama-server, initializes DB, tools, etc.)
+        agent.start_conversation()
+
+        # Wait for model to be ready
+        while not agent.model_ready:
+            time.sleep(0.1)
+
+        print_welcome_message(agent)
+
+        last_user_input = None
+
+        while True:
+            try:
+                # Check for live instructions (AI-Builder pattern)
+                live_instruction = agent._check_live_instructions()
+                if live_instruction:
+                    agent.logger.info(
+                        f"Processing live instruction: {live_instruction[:100]}..."
+                    )
+                    agent.state.append_block("live_instruction", live_instruction)
+                    agent._generate_response(live_instruction, interrupt_event)
+                    print(f"\n\n\n>>>>> ", end="", flush=True)
+                    continue
+
+                # Non-blocking check for user input
+                try:
+                    items = input_queue.get_nowait()
+                    msg_type = items[0]
+                    msg = items[1] if len(items) > 1 else None
+                except queue.Empty:
+                    msg_type = None
+                    msg = None
+
+                if msg_type == "exit":
+                    agent.end_conversation()
+                    return
+
+                if msg_type == "user_input":
+                    if msg == last_user_input:
+                        print(f"\n\n\n>>>>> ", end="", flush=True)
+                        continue
+                    last_user_input = msg  # type: ignore[assignment]
+                    agent._log_block_received("user_input", msg)
+                    agent.state.append_block("user_input", msg)
+                    agent._generate_response(msg, interrupt_event)
+                    print(f"\n\n\n>>>>> ", end="", flush=True)
+                    continue
+
+                if agent.waiting_for_user:
+                    # Check for user input response via status.json
+                    user_answer = agent._check_user_input_response()
+                    if user_answer:
+                        agent.logger.info("User responded to pending input")
+                        agent.state.append_block("user_response", user_answer)
+                        agent._generate_response(user_answer, interrupt_event)
+                        print(f"\n\n\n>>>>> ", end="", flush=True)
+                        continue
+
+                    # Block until user input arrives
+                    msg_type, msg = input_queue.get()
+                    agent.waiting_for_user = False
+                    if msg_type == "exit":
+                        agent.end_conversation()
+                        return
+                    if msg_type == "user_input":
+                        if msg == last_user_input:
+                            print(f"\n\n\n>>>>> ", end="", flush=True)
+                            agent.waiting_for_user = False
+                            continue
+                        last_user_input = msg
+                        agent.state.append_block("user_input", msg)
+                        agent._generate_response(msg, interrupt_event)
+                        print(f"\n\n\n>>>>> ", end="", flush=True)
+                else:
+                    # Autonomous mode
+                    if agent.comms is not None:
+                        pending_msgs = agent.comms.get_pending_messages()
+                        for msg in pending_msgs:
+                            agent.state.append_block(
+                                "peer_message_received", json.dumps(msg)
+                            )
+                            agent.logger.info(
+                                f"Processed peer message from {msg['peer_ip']}"
+                            )
+                            if msg["peer_ip"] in agent._pending_peer_responses:
+                                agent._pending_peer_responses.remove(
+                                    msg["peer_ip"]
+                                )
+
+                    if last_user_input is not None:
+                        agent._generate_autonomous(
+                            last_user_input, interrupt_event
+                        )
+                        time.sleep(agent.AUTONOMOUS_LOOP_DELAY)
+                    else:
+                        time.sleep(0.1)
+
+            except KeyboardInterrupt:
+                print(f"\nGoodbye!")
+                agent.end_conversation()
+                break
+            except Exception as e:
+                agent.logger.error(
+                    f"Error in autonomous loop: {e}", exc_info=True
+                )
+                error_msg = f"""
+Error Type: System Error
+Error: {str(e)}
+"""
+                agent.state.append_block("error", error_msg)
+
+                if interrupt_event:
+                    interrupt_event.set()
+                    time.sleep(agent.MODEL_RESTART_DELAY)
+                    interrupt_event.clear()
+
+    except KeyboardInterrupt:
+        print(f"{chr(10)}Goodbye!")
+        input_queue.put(("exit",))
+    except Exception as e:
+        logger.error(f"Error in main loop: {e}", exc_info=True)
+    finally:
+        agent.shutdown()
+
+
 def main():
     """Main entry point"""
     # Initialize logging
@@ -338,12 +476,8 @@ def main():
     # Create agent
     agent = WalbertAgent(config, input_queue=input_queue)
 
-    # Initialize conversation (starts llama-server, sets model_ready=True)
-    agent.start_conversation()
-
-    print_welcome_message(agent)
-
-    run_main_loop(agent, input_queue, interrupt_event)
+    # Run the autonomous loop (starts llama-server, handles user input + autonomous operation)
+    run_autonomous_loop(agent, input_queue, interrupt_event)
 
 
 if __name__ == "__main__":

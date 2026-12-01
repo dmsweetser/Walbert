@@ -323,16 +323,129 @@ DEFAULT_TOOLS = {
         "category": "system",
         "handler": "walbert.tools.builtins.context_compression.compress_context"
     },
-    "request_user_input": {
-        "name": "request_user_input",
-        "description": "Request interactive input from the user. The agent will pause and wait for the user to respond. "
-                       "Use this when you need human clarification or approval before proceeding.",
+    "respond_to_user": {
+        "name": "respond_to_user",
+        "description": "Communicate findings, status updates, or questions to the user. "
+                       "Use this to share information or explain what you've done. "
+                       "Unlike task_completed, this does NOT end the run.",
         "parameters": {
-            "question": {"type": "string", "description": "The question to ask the user", "required": True},
-            "timeout": {"type": "integer", "description": "Timeout in seconds before the request expires (default 300)", "required": False, "default": 300}
+            "message": {"type": "string", "description": "Message to communicate to the user", "required": True}
         },
         "category": "system",
-        "handler": "walbert.tools.builtins.system.request_user_input"
+        "handler": "walbert.tools.builtins.respond_to_user.respond_to_user"
+    },
+    "system_info": {
+        "name": "system_info",
+        "description": "Get system information: OS, Python version, architecture, "
+                       "CPU cores, memory, and available disk space.",
+        "parameters": {},
+        "category": "system",
+        "handler": "walbert.tools.builtins.system_info.system_info"
+    },
+    "edit_file": {
+        "name": "edit_file",
+        "description": "Make a targeted edit to an existing file. "
+                       "Uses multiple matching strategies (exact, whitespace-insensitive, fuzzy). "
+                       "Use read_file first to get the exact original text.",
+        "parameters": {
+            "path": {"type": "string", "description": "File path to edit", "required": True},
+            "original_text": {"type": "string", "description": "Text to find and replace", "required": True},
+            "new_text": {"type": "string", "description": "Replacement text", "required": True}
+        },
+        "category": "filesystem",
+        "handler": "walbert.tools.builtins.edit_file.edit_file"
+    },
+    "read_file_range": {
+        "name": "read_file_range",
+        "description": "Read a specific range of lines from a file. "
+                       "Useful for large files. Lines are 1-indexed. "
+                       "The summary includes the total line count.",
+        "parameters": {
+            "path": {"type": "string", "description": "File path", "required": True},
+            "line_start": {"type": "integer", "description": "Starting line (1-indexed, default 1)", "required": False, "default": 1},
+            "line_end": {"type": "integer", "description": "Ending line (inclusive, default last line)", "required": False, "default": 0}
+        },
+        "category": "filesystem",
+        "handler": "walbert.tools.builtins.filesystem.read_file_range"
+    },
+    "read_full_file": {
+        "name": "read_full_file",
+        "description": "Read the ENTIRE contents of a file with no truncation. "
+                       "WARNING: Can return huge amounts of text. "
+                       "Only use when read_file's summary shows the file is small enough.",
+        "parameters": {
+            "path": {"type": "string", "description": "File path", "required": True}
+        },
+        "category": "filesystem",
+        "handler": "walbert.tools.builtins.filesystem.read_full_file"
+    },
+    "list_directory_deep": {
+        "name": "list_directory_deep",
+        "description": "Recursively list files and directories up to a given depth. "
+                       "Returns JSON with name, type, path, and size for each entry.",
+        "parameters": {
+            "path": {"type": "string", "description": "Directory path", "required": True},
+            "depth": {"type": "integer", "description": "How many levels deep to traverse (default 2)", "required": False, "default": 2}
+        },
+        "category": "filesystem",
+        "handler": "walbert.tools.builtins.filesystem.list_directory_deep"
+    },
+    "check_syntax": {
+        "name": "check_syntax",
+        "description": "Check a file for syntax errors. Supports Python, Java, C#, "
+                       "JavaScript, TypeScript, HTML, CSS, XML, JSON. "
+                       "Use this after editing to verify changes.",
+        "parameters": {
+            "path": {"type": "string", "description": "File path to check", "required": True}
+        },
+        "category": "filesystem",
+        "handler": "walbert.tools.builtins.check_syntax.check_syntax"
+    },
+    "grep_code": {
+        "name": "grep_code",
+        "description": "Search file contents for a text pattern across the entire project. "
+                       "Returns matching lines with file paths and line numbers.",
+        "parameters": {
+            "pattern": {"type": "string", "description": "Text or regex pattern to search for", "required": True},
+            "file_pattern": {"type": "string", "description": "Optional glob filter (e.g. '*.py')", "required": False, "default": "*"}
+        },
+        "category": "filesystem",
+        "handler": "walbert.tools.builtins.filesystem.grep_code"
+    },
+    "grep_code_dir": {
+        "name": "grep_code_dir",
+        "description": "Search file contents for a pattern within a specific directory. "
+                       "Narrower scope than grep_code. Returns matching lines with file paths and line numbers.",
+        "parameters": {
+            "pattern": {"type": "string", "description": "Text or regex pattern to search for", "required": True},
+            "directory": {"type": "string", "description": "Directory to search within", "required": True},
+            "file_pattern": {"type": "string", "description": "Optional glob filter (e.g. '*.py')", "required": False, "default": "*"}
+        },
+        "category": "filesystem",
+        "handler": "walbert.tools.builtins.filesystem.grep_code_dir"
+    },
+    "search_files_dir": {
+        "name": "search_files_dir",
+        "description": "Search for files matching a glob pattern within a specific directory. "
+                       "Narrower scope than filesystem_search.",
+        "parameters": {
+            "directory": {"type": "string", "description": "Directory to search in", "required": True},
+            "pattern": {"type": "string", "description": "Glob pattern (e.g. '*.py', '**/*.java')", "required": True}
+        },
+        "category": "filesystem",
+        "handler": "walbert.tools.builtins.filesystem.search_files_dir"
+    },
+    "task_completed": {
+        "name": "task_completed",
+        "description": "Signal that the task is complete. "
+                       "Use this as the FINAL tool call when all work is done. "
+                       "Provide a summary of all changes made. "
+                       "The run will IMMEDIATELY stop after this tool is executed.",
+        "parameters": {
+            "summary": {"type": "string", "description": "Summary of all changes made", "required": True}
+        },
+        "category": "system",
+        "handler": "walbert.tools.builtins.system.task_completed"
     },
 }
 
