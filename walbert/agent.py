@@ -72,6 +72,7 @@ def load_config() -> Config:
                 conversation_log_dir=config_data.get("conversation_log_dir", "instance/conversations"),
                 walbert_port=config_data.get("walbert_port", 8081),
                 udp_port=config_data.get("udp_port", 9999),
+                be_presbyterian=bool(config_data.get("be_presbyterian", True)),
                 peer_communication_enabled=bool(config_data.get("peer_communication_enabled", False)),
                 user_input_timeout=int(config_data.get("user_input_timeout", 60)),
                 database_path=config_data.get("database_path", "instance/walbert.db"),
@@ -461,6 +462,165 @@ class WalbertAgent:
         self.waiting_for_user = True
         return model_response if 'model_response' in dir() else ""
 
+    def _generate_autonomous(
+        self, last_user_input: str, interrupt_event
+    ) -> str:
+        """Generate an autonomous instruction.
+
+        Appends an autonomy prompt to the system prompt so the LLM knows
+        to review its context and take action without further user direction.
+        """
+        self.state.set_pending_peer_responses(self._pending_peer_responses)
+
+        # Build messages
+        messages = self._build_messages(last_user_input)
+        system_prompt = self.state.system_prompt
+
+        # Append autonomous instruction
+        messages[-1]["content"] += (
+            "\n\nYou are operating autonomously. Review your current context and take action.\n"
+        )
+
+        # Multi-step settings
+        try:
+            max_steps = int(getattr(self.config, 'max_steps', 50))
+        except (ValueError, TypeError):
+            max_steps = 50
+        runaway_threshold = 2000
+        loop_threshold = 5
+
+        recent_responses = []
+        step = 0
+        total_tool_calls = 0
+        loop_detected = False
+
+        while total_tool_calls < max_steps:
+            if interrupt_event and interrupt_event.is_set():
+                interrupt_event.clear()
+                return "Continue monitoring and processing."
+
+            with self._lock:
+                self.step_counter += 1
+                step = self.step_counter
+
+            if self.status_dir:
+                from walbert.status_file import update_status
+                update_status(
+                    self.status_dir,
+                    step=step,
+                    extra={"phase": "autonomous_llm_call", "step": step},
+                )
+
+            try:
+                if self.llm_client is None:
+                    raise RuntimeError("LLM client not initialized")
+                llm_result = self.llm_client.call(
+                    messages,
+                    system_prompt=system_prompt,
+                    step=step,
+                )
+                model_response = llm_result["content"]
+            except Exception as e:
+                self.logger.error(f"LLM call failed at step {step}: {e}")
+                model_response = f"[LLM ERROR: {e}]"
+                if self.status_dir:
+                    from walbert.status_file import update_status
+                    update_status(
+                        self.status_dir,
+                        step=step,
+                        extra={"phase": "error", "error": str(e)},
+                    )
+
+            self._log_full_prompt_and_response(model_response, step)
+            step_data = {
+                "step": step,
+                "timestamp": time.time(),
+                "phase": "autonomous_response",
+                "model_response_length": len(model_response),
+            }
+            from walbert.status_file import write_step_file
+            write_step_file(self.status_dir, step, step_data)
+
+            # Runaway guard
+            has_tool_marker = ('[TOOL_START]' in model_response or
+                               '[TOOL:' in model_response)
+            if not has_tool_marker and len(model_response) > runaway_threshold:
+                model_response = model_response[:runaway_threshold]
+
+            # Loop detection
+            recent_responses.append(model_response[:200])
+            if len(recent_responses) > loop_threshold:
+                recent_responses.pop(0)
+            if len(recent_responses) >= loop_threshold:
+                first = recent_responses[0]
+                if all(r == first for r in recent_responses[1:]):
+                    loop_detected = True
+                    messages.append({
+                        "role": "user",
+                        "content": "You are stuck in a loop. You MUST output a tool call to take action.",
+                    })
+                    continue
+
+            # Parse and execute tool calls
+            if self.tools_enabled:
+                tool_blocks = self.tool_parser.parse(model_response)
+                if tool_blocks:
+                    for tc in tool_blocks:
+                        total_tool_calls += 1
+                        tool_name = tc["name"]
+                        params = tc["params"]
+                        self.logger.info(
+                            f"Autonomous tool: {tool_name} with params: {list(params.keys())}"
+                        )
+                        result = self.tool_executor.execute(tool_name, params)
+                        result_text = result.get("result", "")
+                        if result.get("success"):
+                            self.state.append_block(
+                                f"tool:{tool_name}", result_text
+                            )
+                            self.state.append_block(
+                                "tool_result",
+                                f"Tool '{tool_name}' succeeded:\n{result_text[:2000]}",
+                            )
+                            # Print result
+                            if self.print_raw:
+                                self.write_output(
+                                    f"[Tool: {tool_name}] OK: {result_text[:500]}",
+                                    f"tool_result:{tool_name}",
+                                )
+                        else:
+                            self.state.append_block(
+                                f"tool_error:{tool_name}",
+                                result.get("error", "Unknown error"),
+                            )
+                        messages.append({
+                            "role": "assistant",
+                            "content": model_response,
+                        })
+                else:
+                    stripped = model_response.strip()
+                    if stripped and not stripped.startswith('['):
+                        messages.append({
+                            "role": "assistant",
+                            "content": model_response,
+                        })
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "Your response did not include a tool call. "
+                                "To take an action, you MUST output a tool call."
+                            ),
+                        })
+            else:
+                self.waiting_for_user = False
+                return "Continue monitoring and processing."
+
+        if loop_detected:
+            return "Continue monitoring and processing."
+
+        self.waiting_for_user = False
+        return "Continue monitoring and processing."
+
     def _execute_tool_blocks(self, tool_calls: List[Dict[str, Any]]):
         """Execute tool calls from the tool parser."""
         if not tool_calls:
@@ -633,7 +793,9 @@ class WalbertAgent:
                                 )
 
                     if not test_mode and last_user_input is not None:
-                        self._generate_response(last_user_input, interrupt_event)
+                        self._generate_autonomous(
+                            last_user_input, interrupt_event
+                        )
                         time.sleep(self.AUTONOMOUS_LOOP_DELAY)
                     else:
                         time.sleep(0.1)

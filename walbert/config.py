@@ -22,6 +22,7 @@ class Config:
     conversation_log_dir: str = "instance/conversations"
     walbert_port: int = 8081
     udp_port: int = 9999
+    be_presbyterian: bool = True
     peer_communication_enabled: bool = False
     user_input_timeout: int = 60
     database_path: str = "instance/walbert.db"
