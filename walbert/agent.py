@@ -248,15 +248,11 @@ class WalbertAgent:
 
         Multi-step agentic loop: LLM → parse → execute → repeat
         until task_completed, max_steps, or no tool calls.
+
+        Each iteration builds a fresh prompt from state (persisted awareness
+        blocks + recent tool results). No accumulated conversation history.
         """
         self.state.set_pending_peer_responses(self._pending_peer_responses)
-
-        # Build messages
-        messages = self._build_messages(user_input)
-        system_prompt = self.state.system_prompt
-
-        # Instance prefix to prevent LLM matching tool markers in source code
-        instance_prefix = f"{int(time.time() * 1000000) % 100000000:08d}"
 
         # Multi-step agentic loop settings
         try:
@@ -283,6 +279,12 @@ class WalbertAgent:
             with self._lock:
                 self.step_counter += 1
                 step = self.step_counter
+
+            # Build a FRESH prompt each iteration from state.
+            # Continuity comes from persisted awareness blocks in the system
+            # prompt, not from accumulated conversation history.
+            messages = self._build_messages(user_input)
+            system_prompt = self.state.system_prompt
 
             # Call LLM with retry and audit
             if self.status_dir:
@@ -410,6 +412,7 @@ class WalbertAgent:
                                 "tool_error",
                                 f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}",
                             )
+                            # Inject failure feedback as a user message
                             messages.append({
                                 "role": "user",
                                 "content": (
@@ -426,11 +429,8 @@ class WalbertAgent:
                                 f"tool_result:{tool_name}",
                             )
 
-                    # Append the LLM response for context
-                    messages.append({
-                        "role": "assistant",
-                        "content": model_response,
-                    })
+                    # On success: next iteration rebuilds fresh from state.
+                    # No assistant response appended to messages.
                 else:
                     # No tool calls — just text
                     stripped = model_response.strip()
@@ -439,10 +439,6 @@ class WalbertAgent:
                             f"No tool calls in response (step {step}). "
                             f"Response preview: {model_response[:200]}"
                         )
-                        messages.append({
-                            "role": "assistant",
-                            "content": model_response,
-                        })
                         messages.append({
                             "role": "user",
                             "content": (
@@ -502,6 +498,15 @@ class WalbertAgent:
             with self._lock:
                 self.step_counter += 1
                 step = self.step_counter
+
+            # Build a FRESH prompt each iteration from state.
+            # Continuity comes from persisted awareness blocks in the system
+            # prompt, not from accumulated conversation history.
+            messages = self._build_messages(last_user_input)
+            messages[-1]["content"] += (
+                "\n\nYou are operating autonomously. Review your current context and take action.\n"
+            )
+            system_prompt = self.state.system_prompt
 
             if self.status_dir:
                 from walbert.status_file import update_status
@@ -593,17 +598,10 @@ class WalbertAgent:
                                 f"tool_error:{tool_name}",
                                 result.get("error", "Unknown error"),
                             )
-                        messages.append({
-                            "role": "assistant",
-                            "content": model_response,
-                        })
+                        # Next iteration: fresh prompt from state, no accumulation
                 else:
                     stripped = model_response.strip()
                     if stripped and not stripped.startswith('['):
-                        messages.append({
-                            "role": "assistant",
-                            "content": model_response,
-                        })
                         messages.append({
                             "role": "user",
                             "content": (

@@ -59,3 +59,4 @@ walbert_prompt_*
 *.txt
 .DS_Store
 walbert/instance_tools/*
+llama.cpp-bin/*
