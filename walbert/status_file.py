@@ -1,24 +1,18 @@
 """Status file helpers for real-time agent monitoring.
 
-Adopted from AI-Builder engine best practices.
-Provides crash-safe status file writes and live instruction / user input
-polling via status.json.
+Provides crash-safe status file writes.
 """
 
 import json
 import os
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 logger = logging.getLogger("walbert.status_file")
 
 
 def _write_status_file(output_dir: str, status_data: Dict[str, Any]) -> None:
-    """Atomically write status.json in the output directory.
-
-    Uses a temp file + os.replace + fsync so readers never see a
-    half-written file.
-    """
+    """Atomically write status.json in the output directory."""
     status_file = os.path.join(output_dir, "status.json")
     tmp_file = status_file + ".tmp"
     try:
@@ -57,8 +51,8 @@ def init_status_file(output_dir: str, job_id: str = "") -> None:
 def update_status(
     output_dir: str,
     status: str = "running",
-    step: Optional[int] = None,
-    extra: Optional[Dict[str, Any]] = None,
+    step: int | None = None,
+    extra: Dict[str, Any] | None = None,
 ) -> None:
     """Update the status file with new values."""
     current = _read_status_file(output_dir)
@@ -72,76 +66,8 @@ def update_status(
     _write_status_file(output_dir, current)
 
 
-def set_pending_live_instruction(output_dir: str, instruction: str) -> None:
-    """Set a pending live instruction that the agent will pick up.
-
-    The instruction is consumed (removed) after the agent reads it,
-    making this idempotent.
-    """
-    status = _read_status_file(output_dir)
-    status["pending_live_instruction"] = instruction
-    _write_status_file(output_dir, status)
-
-
-def get_pending_live_instruction(output_dir: str) -> Optional[str]:
-    """Read and consume a pending live instruction.
-
-    Returns the instruction text, or None if no instruction is pending.
-    """
-    status = _read_status_file(output_dir)
-    pending = status.get("pending_live_instruction")
-    if pending:
-        status.pop("pending_live_instruction")
-        _write_status_file(output_dir, status)
-        return pending
-    return None
-
-
-def set_pending_user_input(
-    output_dir: str, question: str, timeout: int = 300
-) -> None:
-    """Set a pending user input request.
-
-    The agent polls for the answer via get_pending_user_input().
-    The dict stores the question and timeout for the UI.
-    """
-    status = _read_status_file(output_dir)
-    status["pending_user_input"] = {
-        "question": question,
-        "timeout": timeout,
-        "set_at": __import__("time").time(),
-    }
-    _write_status_file(output_dir, status)
-
-
-def get_pending_user_input(output_dir: str) -> Optional[str]:
-    """Read and consume a pending user input answer.
-
-    Returns the answer string, or None if no answer is pending.
-    The UI should write the answer to status.json as:
-        {"pending_user_input": {"question": "...", "answer": "..."}}
-    """
-    status = _read_status_file(output_dir)
-    pending = status.get("pending_user_input")
-    if not pending or not isinstance(pending, dict):
-        return None
-    answer = pending.get("answer")
-    if answer:
-        # Consume it — restore just the question for idempotency
-        status["pending_user_input"] = {
-            "question": pending.get("question", ""),
-        }
-        _write_status_file(output_dir, status)
-        return answer
-    return None
-
-
 def write_step_file(output_dir: str, step_num: int, step_data: Dict[str, Any]) -> None:
-    """Atomically write a step record to steps/NNN.json.
-
-    Creates the steps/ subdirectory if needed. Uses a temp file + atomic
-    rename so readers never see a half-written file.
-    """
+    """Atomically write a step record to steps/NNN.json."""
     steps_dir = os.path.join(output_dir, "steps")
     os.makedirs(steps_dir, exist_ok=True)
     step_file = os.path.join(steps_dir, f"{step_num:04d}.json")

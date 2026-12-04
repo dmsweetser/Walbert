@@ -1,10 +1,5 @@
 """
-System tools - shell execution and tool management.
-
-Adopted from AI-Builder engine best practices:
-- Uses ToolResult for consistent return types
-- Uses ensure_under_root for path security
-- Proper error handling and logging
+Shell execution tools and peer communication.
 """
 
 import os
@@ -13,10 +8,9 @@ import logging
 import subprocess
 import tempfile
 import sys
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 
 from walbert.tools.base import BaseTool, ToolResult
-from walbert.tools.security import ensure_under_root, validate_tool_params
 
 logger = logging.getLogger("walbert.tools.builtins.shell")
 
@@ -44,14 +38,12 @@ class ShellRunTool(BaseTool):
         try:
             timeout = int(params.get("timeout", "60")) if params.get("timeout") else 60
             command = params["command"]
-            # Security: avoid shell=True to prevent command injection
-            # Split command into list for safer execution
             import shlex
             try:
                 cmd_parts = shlex.split(command)
             except ValueError as e:
                 return ToolResult(False, "", error=f"Invalid command format: {e}")
-            
+
             result = subprocess.run(
                 cmd_parts,
                 capture_output=True,
@@ -171,149 +163,3 @@ def peer_send(peer_ip: str, message: str, **kwargs) -> str:
     tool = PeerSendTool(kwargs.get("root_dir", ""))
     result = tool.execute({"peer_ip": peer_ip, "message": message})
     return result.content if result.success else f"Error: {result.error}"
-
-
-class CreateToolTool(BaseTool):
-    name = "create_tool"
-    description = "Create a new persistent tool in the registry."
-    parameters = {
-        "tool_name": "string",
-        "description": "string",
-        "parameters_json": "string",
-        "handler_code": "string"
-    }
-
-    def execute(self, params: dict) -> ToolResult:
-        try:
-            tool_params = json.loads(params["parameters_json"])
-
-            if not params["tool_name"] or not params["tool_name"].replace('_', '').isalnum():
-                return ToolResult(False, "", error=f"Invalid tool name '{params['tool_name']}'. Use lowercase letters, numbers, and underscores only.")
-
-            if params["tool_name"] in ("create_tool", "list_tools", "get_tool"):
-                return ToolResult(False, "", error=f"'{params['tool_name']}' is a reserved tool name.")
-
-            walbert_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-
-            pkg_dir = os.path.join(walbert_root, "walbert", "instance_tools")
-            os.makedirs(pkg_dir, exist_ok=True)
-            handler_file = os.path.join(pkg_dir, f"{params['tool_name']}.py")
-
-            audit_dir = os.path.join(walbert_root, "instance", "tools")
-            os.makedirs(audit_dir, exist_ok=True)
-            audit_file = os.path.join(audit_dir, f"{params['tool_name']}.py")
-            handler_module = f"walbert.instance_tools.{params['tool_name']}"
-
-            handler_content = '"""Auto-generated tool: ' + params['tool_name'] + '"""\n\n'
-            handler_content += 'def run(**kwargs):\n'
-            handler_content += '    """Auto-generated handler for ' + params['tool_name'] + '."""\n'
-            handler_content += '    pass\n'
-
-            with open(handler_file, 'w') as f:
-                f.write(handler_content)
-
-            with open(audit_file, 'w') as f:
-                f.write(handler_content)
-
-            init_file = os.path.join(pkg_dir, "__init__.py")
-            if not os.path.exists(init_file):
-                with open(init_file, 'w') as f:
-                    f.write('')
-
-            walbert_dir = os.path.join(walbert_root, "walbert")
-            if walbert_dir not in sys.path:
-                sys.path.insert(0, walbert_dir)
-
-            import importlib
-            if handler_module in sys.modules:
-                del sys.modules[handler_module]
-
-            try:
-                mod = importlib.import_module(handler_module)
-                if not hasattr(mod, 'run') or not callable(getattr(mod, 'run')):
-                    return ToolResult(False, "", error="Handler must have a callable 'run' function.")
-            except Exception as e:
-                try:
-                    os.unlink(handler_file)
-                except:
-                    pass
-                return ToolResult(False, "", error=f"Handler code validation failed: {e}")
-
-            from walbert.tools.registry import ToolRegistry
-            registry = ToolRegistry(f"{walbert_root}/instance/tools/registry.json")
-
-            tool_def = {
-                "name": params["tool_name"],
-                "description": params["description"],
-                "parameters": tool_params,
-                "category": "custom",
-                "handler": f"{handler_module}.run"
-            }
-
-            registry.register_tool(tool_def)
-
-            return ToolResult(
-                True,
-                "Tool '" + params['tool_name'] + "' created successfully!",
-                summary=f"Created tool: {params['tool_name']}"
-            )
-        except json.JSONDecodeError as e:
-            return ToolResult(False, "", error=f"Invalid JSON in parameters: {e}")
-        except Exception as e:
-            return ToolResult(False, "", error=f"Failed to create tool: {e}")
-
-
-def list_tools(**kwargs) -> str:
-    """List all available tools."""
-    from walbert.tools.registry import ToolRegistry
-    registry = ToolRegistry()
-    tools = registry.list_tools()
-
-    output = ["# Available Tools\n"]
-    for tool in tools:
-        desc = tool.get("description", "")
-        params = tool.get("parameters", {})
-        param_list = []
-        for pname, pdef in params.items():
-            if isinstance(pdef, dict):
-                required = pdef.get("required", False)
-                ptype = pdef.get("type", "string")
-            else:
-                required = False
-                ptype = str(pdef)
-            param_list.append(f"  - {pname} ({ptype}){' [required]' if required else ''}")
-
-        output.append(f"\n## {tool['name']}")
-        output.append(f"Description: {desc}")
-        if param_list:
-            output.append(f"Parameters:\n" + "\n".join(param_list))
-        if tool.get("category"):
-            output.append(f"Category: {tool['category']}")
-
-    output.append(f"\n\nTotal: {len(tools)} tools")
-    return "\n".join(output)
-
-
-def get_tool(tool_name: str, **kwargs) -> str:
-    """Get the full definition of a specific tool."""
-    from walbert.tools.registry import ToolRegistry
-    registry = ToolRegistry()
-    tool = registry.get_tool(tool_name)
-
-    if not tool:
-        return f"Error: Tool '{tool_name}' not found."
-
-    return json.dumps(tool, indent=2)
-
-
-def create_tool(tool_name: str, description: str, parameters_json: str, handler_code: str, **kwargs) -> str:
-    """Legacy wrapper for CreateToolTool."""
-    tool = CreateToolTool(kwargs.get("root_dir", ""))
-    result = tool.execute({
-        "tool_name": tool_name,
-        "description": description,
-        "parameters_json": parameters_json,
-        "handler_code": handler_code
-    })
-    return result.content if result.success else f"Error: {result.error}"
-# End of file

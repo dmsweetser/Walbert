@@ -71,3 +71,26 @@ class DatabaseManager:
         with self._lock:
             self.logger.debug("Closing database connection")
             self.conn.close()
+
+
+# Module-level wrapper for handler-path registry lookup
+_db_instance = None
+
+
+def _get_db():
+    global _db_instance
+    if _db_instance is None:
+        _db_instance = DatabaseManager()
+        _db_instance.connect()
+        _db_instance.init_schema()
+    return _db_instance
+
+
+def execute_sql(sql: str, db_path: str = "instance/walbert.db") -> str:
+    """Execute SQL against the Walbert database (handler-path compatible)."""
+    db = DatabaseManager(db_path)
+    db.connect()
+    db.init_schema()
+    result = db.execute_sql(sql)
+    db.close()
+    return str(result)
