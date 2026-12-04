@@ -16,7 +16,7 @@ class Config:
     log_level: str = "DEBUG"
     server_port: int = 8080
     server_health_check_timeout: int = 2
-    server_startup_timeout: int = 60
+    server_startup_timeout: int = 600
     python_execution_timeout: int = 60
     bash_execution_timeout: int = 60
     autonomous_operation_timeout: int = 600
@@ -43,4 +43,4 @@ class Config:
     custom_api_key: str = ""
     custom_model_name: str = ""
     custom_verify_ssl: bool = True
-    timeout: int = 300  # seconds
+    timeout: int = 7200  # seconds
