@@ -75,6 +75,7 @@ def get_nonblocking_input(prompt: str = ">>>>> ") -> str:
     Falls back to line-based read when no TTY is available (headless/SSH mode).
     """
     print(prompt, end='', flush=True)
+    
     # Check if we have a TTY; if not, use simple line read
     if not sys.stdin.isatty():
         try:
@@ -85,26 +86,40 @@ def get_nonblocking_input(prompt: str = ">>>>> ") -> str:
         except KeyboardInterrupt:
             print(f"{chr(10)}Interrupting...")
             raise
-    # TTY mode: interactive character-by-character read
-    import readchar
+    
+    # TTY mode: interactive character-by-character read using select
     user_input = []
+    print("Type input and press Enter...") # Provide clearer feedback for interactive mode
+    
     while True:
+        # Wait for data on stdin with a short timeout
+        ready, _, _ = select.select([sys.stdin], [], [], 0.01)
+        if not ready:
+            continue
+            
         try:
-            char = readchar.readchar()
-            if char == '\n':  # Enter key
-                break
-            elif char == '\x03':  # Ctrl+C
-                raise KeyboardInterrupt
-            elif char in ('\x7f', '\x08'):  # Backspace
-                if user_input:
-                    user_input.pop()
-                    print('\b \b', end='', flush=True)
-                continue
+            char = sys.stdin.read(1)
+        except Exception:
+            # Handle potential read errors
+            break
+
+        if not char:
+            continue
+            
+        if char == '\n':  # Enter key
+            break
+        elif char == '\x03':  # Ctrl+C
+            raise KeyboardInterrupt
+        elif char in ('\x7f', '\x08'):  # Backspace
+            if user_input:
+                user_input.pop()
+                # Print backspace sequence and space to erase character
+                print('\b \b', end='', flush=True)
+            continue
+        else:
             user_input.append(char)
             print(char, end='', flush=True)  # Echo the character
-        except KeyboardInterrupt:
-            print(f"{chr(10)}Interrupting...")
-            raise
+            
     return ''.join(user_input)
 
 
