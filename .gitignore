@@ -58,3 +58,4 @@ walbert_response_*
 walbert_prompt_*
 *.txt
 .DS_Store
+walbert/instance_tools/*
