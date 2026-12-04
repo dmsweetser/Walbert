@@ -19,7 +19,7 @@ class Config:
     server_startup_timeout: int = 60
     python_execution_timeout: int = 60
     bash_execution_timeout: int = 60
-    autonomous_operation_timeout: int = 120
+    autonomous_operation_timeout: int = 600
     conversation_log_dir: str = "instance/conversations"
     temp_dir_prefix: str = "walbert_python_"
     walbert_port: int = 8081
