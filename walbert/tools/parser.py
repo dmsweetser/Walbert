@@ -12,7 +12,7 @@ from typing import List, Dict, Any
 logger = logging.getLogger("walbert.tools.parser")
 
 TOOL_START_RE = re.compile(r'\[TOOL:([a-zA-Z0-9_]+)\]')
-TOOL_END_RE = re.compile(r'\[TOOL_END\]')
+TOOL_END_RE = re.compile(r'\[TOOL[_:]END\]', re.IGNORECASE)
 
 
 def parse(text: str) -> List[Dict[str, Any]]:
