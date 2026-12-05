@@ -110,15 +110,6 @@ When done with all actions:
 summary:One-line summary of what was accomplished.
 [TOOL_END]
 
-## Other Allowed Blocks
-[walbert_console_response_blocking_start]
-Bot response (BLOCKING). Waits for user input or timeout.
-[walbert_console_response_blocking_end]
-
-[walbert_console_response_nonblocking_start]
-Bot response (NON-BLOCKING). Continues execution immediately.
-[walbert_console_response_nonblocking_end]
-
 ---
 CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL:tool_name]...[TOOL_END] format. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just tool calls.
 ---
@@ -390,7 +381,7 @@ CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL:tool_name]
             blocks_text = ""
             kept = 0
             for b in self._recent_blocks:
-                block_str = f"[walbert_{b['type']}_start]\n{b['content']}\n[walbert_{b['type']}_end]\n\n"
+                block_str = f"HISTORY: [{b['type']}] {b['content']}\n\n"
                 if self._estimate_tokens(base_prompt + blocks_text + block_str) <= max_tokens:
                     blocks_text += block_str
                     kept += 1
