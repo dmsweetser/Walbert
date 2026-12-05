@@ -355,8 +355,15 @@ class WalbertAgent:
                     messages.append({
                         "role": "user",
                         "content": (
-                            "You are stuck in a loop. Your last few responses have been identical. "
-                            "You MUST output a tool call to take action."
+                            f"ERROR: You are repeating the exact same tool call {loop_threshold} times. "
+                            f"Your last command was: {first[:200]}\n\n"
+                            f"DO NOT repeat that command. Do something DIFFERENT. "
+                            f"List the contents of the arduino_sketch directory with: ls -la /tmp/arduino_sketch\n"
+                            f"Or create a new file with: echo 'code here' > /tmp/arduino_sketch/buzzer.ino\n\n"
+                            f"Format:\n"
+                            f"[TOOL:shell_run]\n"
+                            f"command:ls -la /tmp/arduino_sketch\n"
+                            f"[TOOL_END]\n"
                         ),
                     })
                     continue
@@ -565,7 +572,14 @@ class WalbertAgent:
                     loop_detected = True
                     messages.append({
                         "role": "user",
-                        "content": "You are stuck in a loop. You MUST output a tool call to take action.",
+                        "content": (
+                            f"ERROR: You are repeating the exact same tool call {loop_threshold} times. "
+                            f"DO NOT repeat that command. Do something DIFFERENT. "
+                            f"Format:\n"
+                            f"[TOOL:shell_run]\n"
+                            f"command:ls -la /tmp/arduino_sketch\n"
+                            f"[TOOL_END]\n"
+                        ),
                     })
                     continue
 
