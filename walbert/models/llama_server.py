@@ -46,6 +46,17 @@ class LlamaServerManager:
             logger.info("llama-server already running")
             return True
 
+        # Check if a llama-server is already running on this port (e.g., pre-launched)
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{self.port}/health")
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                if resp.status == 200:
+                    logger.info(f"llama-server already running on port {self.port} — reusing it")
+                    self._started = True
+                    return True
+        except Exception:
+            pass
+
         if not self.model_path or not os.path.isfile(self.model_path):
             raise FileNotFoundError(f"Model not found: {self.model_path}")
 
