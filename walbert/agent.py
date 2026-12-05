@@ -417,7 +417,8 @@ class WalbertAgent:
                                 "role": "user",
                                 "content": (
                                     f"REMINDER: Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}. "
-                                    f"Fix your approach and try again."
+                                    f"Fix your approach and try again.\n"
+                                    f"Remember: use [TOOL:tool_name] with single-line params like `key:value`, then [TOOL_END]."
                                 ),
                             })
 
@@ -442,10 +443,12 @@ class WalbertAgent:
                         messages.append({
                             "role": "user",
                             "content": (
-                                "Your response did not include a tool call. "
-                                "To take an action, you MUST output a tool call using the format:\n"
-                                "[TOOL_START]\n[TOOL_NAME]\ntool_name\n[PARAM_NAME]\nparam_name\n[PARAM_VALUE]\nparam_value\n[TOOL_END]\n"
-                                "Please use a tool call to continue."
+                                "Your response did not include a tool call. You MUST use a tool call to take action.\n"
+                                "Format:\n"
+                                "[TOOL:shell_run]\n"
+                                "command:arduino-cli compile --fqbn arduino:avr:uno .\n"
+                                "[TOOL_END]\n"
+                                "Do NOT output prose, markdown, or code blocks. Use ONLY the [TOOL:name] format above."
                             ),
                         })
             else:

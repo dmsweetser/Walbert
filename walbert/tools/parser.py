@@ -174,7 +174,16 @@ class ToolParser:
           key:value           (single line)
           key:                (multi-line until next key: or end)
           key:                (empty value)
+
+        When content is too long (model outputting response text instead of params),
+        truncate to first 500 chars to avoid parsing the LLM's natural language.
         """
+        # If content is very long, it's likely the model outputting prose instead of params
+        # Truncate to first 500 chars to limit damage
+        if len(content) > 500:
+            content = content[:500]
+            logger.debug("Truncating tool content to 500 chars (likely prose, not params)")
+
         params = {}
         current_key = None
         current_value_lines = []

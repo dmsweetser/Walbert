@@ -105,10 +105,13 @@ Capabilities: reasoning, memory, dynamic schema management, Python/Bash executio
    - Format:
      [TOOL:tool_name]
      param1:value1
-     param2:
-     multi-line value here
+     param2:value2
      [TOOL_END]
-   - Parameters are key:value pairs. A bare key: starts a multi-line value. No escaping needed.
+   - IMPORTANT: You MUST include [TOOL_END] after each tool call. Without it, the tool will fail.
+   - For multi-line values, start with `key:` on its own line, then put the content on following lines.
+   - For sql parameter in db_query, use: `sql:SELECT * FROM items`
+   - For shell_run, use: `command:ls -la`
+   - For python_execute, use: `code:print("hello")`
    - Tool results are appended to your context automatically.
    - You can create new persistent tools using the create_tool tool.
    - Use list_tools to see all available tools.
