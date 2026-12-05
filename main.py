@@ -325,13 +325,29 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
         while True:
             try:
                 # Non-blocking check for user input
-                try:
-                    items = input_queue.get_nowait()
-                    msg_type = items[0]
-                    msg = items[1] if len(items) > 1 else None
-                except queue.Empty:
-                    msg_type = None
-                    msg = None
+                # First, check for file-based input (headless mode)
+                user_input = None
+                if os.path.exists('input.txt'):
+                    try:
+                        with open('input.txt', 'r', encoding='utf-8') as f:
+                            user_input = f.read().strip()
+                        os.remove('input.txt')
+                    except Exception:
+                        pass
+
+                items = None
+                msg_type = None
+                msg = None
+                if user_input is None:
+                    try:
+                        items = input_queue.get_nowait()
+                        msg_type = items[0]
+                        msg = items[1] if len(items) > 1 else None
+                    except queue.Empty:
+                        pass
+                else:
+                    msg_type = "user_input"
+                    msg = user_input
 
                 if msg_type == "exit":
                     agent.end_conversation()
