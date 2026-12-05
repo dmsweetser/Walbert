@@ -8,8 +8,8 @@ REM
 REM GPU: CUDA (NVIDIA) if available, otherwise CPU-only
 REM
 REM Models:
-REM   gemma4_small  — Gemma-4-E4B-it (Q4_K_M, 128K ctx)
-REM   gemma4        — Gemma-4-26B-A4B-it (Q4_K_M, 256K ctx, MTP)
+REM   gemma4_small  — Gemma-4-E4B-it (Q4_K_M, 4K ctx)
+REM   gemma4        — Gemma-4-26B-A4B-it (Q4_K_M, 8K ctx, MTP)
 REM
 REM Usage:
 REM   _install_windows.bat              # interactive menu
@@ -27,7 +27,7 @@ set "WORKDIR=%~dp0"
 set "LLAMACPP_DIR=%WORKDIR%llama.cpp-bin"
 set "MODEL_BASE_DIR=%WORKDIR%models"
 set "LLAMACPP_TAG=b12387"
-set "UNIFIED_PORT=8080"
+set "UNIFIED_PORT=8090"
 
 REM ---------------------------------------------------------------------------
 REM Model keys
@@ -318,8 +318,8 @@ if "%selected%"=="" (
     echo   Walbert — llama.cpp Server (Windows)
     echo ============================================
     echo.
-    echo   1) Gemma-4-26B-A4B-it    (port 8080, 256K ctx, MTP)
-    echo   2) Gemma-4-E4B-it       (port 8080, 128K ctx)
+    echo   1) Gemma-4-26B-A4B-it    (port 8090, 8K ctx, MTP)
+    echo   2) Gemma-4-E4B-it       (port 8090, 4K ctx)
     echo   3) Download ALL models
     echo   0) Exit
     echo.

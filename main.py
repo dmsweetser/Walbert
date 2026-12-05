@@ -41,24 +41,27 @@ def load_config() -> Config:
                 llama_binary_path=config_data['llama_binary_path'],
                 mmproj_path=config_data.get('mmproj_path', ""),
                 log_level=config_data.get('log_level', "INFO"),
+                server_port=config_data.get('server_port', 8090),
+                server_startup_timeout=config_data.get('server_startup_timeout', 60),
+                python_execution_timeout=config_data.get('python_execution_timeout', 60),
+                bash_execution_timeout=config_data.get('bash_execution_timeout', 60),
+                autonomous_operation_timeout=config_data.get('autonomous_operation_timeout', 600),
                 walbert_port=config_data.get('walbert_port', 8081),
                 udp_port=config_data.get('udp_port', 9999),
-                bluetooth_device=config_data.get('bluetooth_device', None),
                 be_presbyterian=bool(config_data.get('be_presbyterian', True)),
                 peer_communication_enabled=bool(config_data.get('peer_communication_enabled', False)),
-                python_execution_enabled=bool(config_data.get('python_execution_enabled', False)),
-                bash_execution_enabled=bool(config_data.get('bash_execution_enabled', False)),
                 user_input_timeout=int(config_data.get('user_input_timeout', 60)),
+                database_path=config_data.get('database_path', 'instance/walbert.db'),
                 # AI-Builder patterns
                 max_context_tokens=int(config_data.get('max_context_tokens', 0)),
                 max_output_tokens=int(config_data.get('max_output_tokens', 0)),
                 max_tool_result_length=int(config_data.get('max_tool_result_length', 10000)),
+                max_steps=int(config_data.get('max_steps', 50)),
                 custom_endpoint_url=config_data.get('custom_endpoint_url', ''),
                 custom_api_key=config_data.get('custom_api_key', ''),
                 custom_model_name=config_data.get('custom_model_name', ''),
                 custom_verify_ssl=config_data.get('custom_verify_ssl', True),
-                timeout=int(config_data.get('timeout', 300)),
-                max_steps=int(config_data.get('max_steps', 50)),
+                timeout=int(config_data.get('timeout', 7200)),
                 )
     except FileNotFoundError:
         logger.error("instance/config.json not found")
@@ -145,12 +148,10 @@ _\   \      /  __/
     print("- exit/quit: Exit the program")
     print("- python|bash|peer|log|tools on/off: Toggle various features")
     print("- show self_awareness|user_awareness|user_directive|peer_awareness|schema: View persisted state")
-    print("- live_instruction <text>: Send a live instruction to the agent while it runs")
     print("- list tools: List all available tools")
-    print("- pip_install <package>: Install a Python package in the main environment")
     print("- help: Show these options again")
     print("- Any other input will be treated as a request to Walbert")
-    print(f"{chr(10)}Status: Python={'ON' if agent.config.python_execution_enabled else 'OFF'}, Bash={'ON' if agent.config.bash_execution_enabled else 'OFF'}, Peer={'ON' if agent.config.peer_communication_enabled else 'OFF'}, Tools={'ON' if agent.tools_enabled else 'OFF'}, Waiting_For_User={'YES' if agent.waiting_for_user else 'NO'}")
+    print(f"{chr(10)}Status: Peer={'ON' if agent.config.peer_communication_enabled else 'OFF'}, Tools={'ON' if agent.tools_enabled else 'OFF'}, Waiting_For_User={'YES' if agent.waiting_for_user else 'NO'}")
     print("")
 
 
@@ -224,18 +225,6 @@ def run_main_loop(agent, input_queue, interrupt_event):
                 break
             elif user_input.lower() == 'help':
                 print_welcome_message(agent)
-            elif user_input.lower() == 'python on':
-                agent.config.python_execution_enabled = True
-                print(f"{chr(10)}Python execution enabled.")
-            elif user_input.lower() == 'python off':
-                agent.config.python_execution_enabled = False
-                print(f"{chr(10)}Python execution disabled.")
-            elif user_input.lower() == 'bash on':
-                agent.config.bash_execution_enabled = True
-                print(f"{chr(10)}Bash execution enabled.")
-            elif user_input.lower() == 'bash off':
-                agent.config.bash_execution_enabled = False
-                print(f"{chr(10)}Bash execution disabled.")
             elif user_input.lower() == 'peer on':
                 agent.enable_peer_communication()
             elif user_input.lower() == 'peer off':
@@ -252,14 +241,6 @@ def run_main_loop(agent, input_queue, interrupt_event):
             elif user_input.lower() == 'tools off':
                 agent.tools_enabled = False
                 print(f"{chr(10)}Tool calling disabled.")
-            elif user_input.lower().startswith('live_instruction '):
-                instruction = user_input[len('live_instruction '):].strip()
-                if instruction and agent.status_dir:
-                    from walbert.status_file import set_pending_live_instruction
-                    set_pending_live_instruction(agent.status_dir, instruction)
-                    print(f"{chr(10)}Live instruction sent: {instruction[:100]}...")
-                else:
-                    print(f"{chr(10)}No live instruction directory available or instruction too long.")
             elif user_input.lower() == 'show user_awareness':
                 if hasattr(agent, 'state') and agent.state:
                     _paged_output(f"--- AWARENESS ---\n{agent.state._user_awareness}\n--- END ---")
@@ -296,11 +277,6 @@ def run_main_loop(agent, input_queue, interrupt_event):
                     _paged_output(tools_text)
                 else:
                     print(f"{chr(10)}Tools not initialized.")
-            elif user_input.lower().startswith('pip_install '):
-                package = user_input[12:].strip()
-                if package:
-                    agent._install_python_package(package)
-                    print(f"{chr(10)}Package installation command executed.")
             elif user_input == "":
                 # Empty line from user, ignore it
                 continue
@@ -321,7 +297,7 @@ def run_main_loop(agent, input_queue, interrupt_event):
     except Exception as e:
         logger.error(f"Error in main loop: {e}", exc_info=True)
     finally:
-        agent.shutdown()
+        agent.end_conversation()
 
 
 def run_autonomous_loop(agent, input_queue, interrupt_event):
@@ -348,17 +324,6 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
 
         while True:
             try:
-                # Check for live instructions (AI-Builder pattern)
-                live_instruction = agent._check_live_instructions()
-                if live_instruction:
-                    agent.logger.info(
-                        f"Processing live instruction: {live_instruction[:100]}..."
-                    )
-                    agent.state.append_block("live_instruction", live_instruction)
-                    agent._generate_response(live_instruction, interrupt_event)
-                    print(f"\n\n\n>>>>> ", end="", flush=True)
-                    continue
-
                 # Non-blocking check for user input
                 try:
                     items = input_queue.get_nowait()
@@ -379,20 +344,13 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     last_user_input = msg  # type: ignore[assignment]
                     agent._log_block_received("user_input", msg)
                     agent.state.append_block("user_input", msg)
-                    agent._generate_response(msg, interrupt_event)
+                    response = agent._generate_response(msg, interrupt_event)
+                    if response:
+                        print(f"\n{response}")
                     print(f"\n\n\n>>>>> ", end="", flush=True)
                     continue
 
                 if agent.waiting_for_user:
-                    # Check for user input response via status.json
-                    user_answer = agent._check_user_input_response()
-                    if user_answer:
-                        agent.logger.info("User responded to pending input")
-                        agent.state.append_block("user_response", user_answer)
-                        agent._generate_response(user_answer, interrupt_event)
-                        print(f"\n\n\n>>>>> ", end="", flush=True)
-                        continue
-
                     # Block until user input arrives
                     msg_type, msg = input_queue.get()
                     agent.waiting_for_user = False
@@ -406,7 +364,9 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             continue
                         last_user_input = msg
                         agent.state.append_block("user_input", msg)
-                        agent._generate_response(msg, interrupt_event)
+                        response = agent._generate_response(msg, interrupt_event)
+                        if response:
+                            print(f"\n{response}")
                         print(f"\n\n\n>>>>> ", end="", flush=True)
                 else:
                     # Autonomous mode
@@ -457,7 +417,7 @@ Error: {str(e)}
     except Exception as e:
         logger.error(f"Error in main loop: {e}", exc_info=True)
     finally:
-        agent.shutdown()
+        agent.end_conversation()
 
 
 def main():

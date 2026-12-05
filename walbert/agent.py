@@ -64,7 +64,7 @@ def load_config() -> Config:
                 llama_binary_path=config_data.get("llama_binary_path", "llama-server"),
                 mmproj_path=config_data.get("mmproj_path", ""),
                 log_level=config_data.get("log_level", "INFO"),
-                server_port=config_data.get("server_port", 8080),
+                server_port=config_data.get("server_port", 8090),
                 server_startup_timeout=config_data.get("server_startup_timeout", 60),
                 python_execution_timeout=config_data.get("python_execution_timeout", 60),
                 bash_execution_timeout=config_data.get("bash_execution_timeout", 60),

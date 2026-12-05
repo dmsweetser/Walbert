@@ -61,6 +61,8 @@ class LlamaServerManager:
             "--host", "127.0.0.1",
             "--port", str(self.port),
             "--log-disable",
+            "--jinja",
+            "--flash-attn", "on",
         ]
 
         # Add mmproj for multimodal models

@@ -13,12 +13,12 @@
 #   ./_run.sh <port>       # connect to server on specific port
 #
 # Environment variables:
-#   LLAMA_SERVER_PORT  Port the model server listens on (default: 8080)
+#   LLAMA_SERVER_PORT  Port the model server listens on (default: 8090)
 # ============================================================================
 
 set -euo pipefail
 
-PORT="${1:-${LLAMA_SERVER_PORT:-8080}}"
+PORT="${1:-${LLAMA_SERVER_PORT:-8090}}"
 
 echo "============================================"
 echo "  Walbert — Agent Runner"
@@ -27,4 +27,4 @@ echo ""
 echo "  Connecting to model server at localhost:$PORT"
 echo ""
 
-exec python -m walbert --port "$PORT" "$@"
+exec python main.py --port "$PORT" "$@"

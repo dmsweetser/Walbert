@@ -8,8 +8,8 @@
 # GPU: Vulkan (if available), otherwise CPU-only
 #
 # Models (smaller quants for Android):
-#   gemma4_small  — Gemma-4-E4B-it (Q4_K_M, 128K ctx)
-#   gemma4        — Gemma-4-26B-A4B-it (Q4_K_M, 256K ctx, MTP)
+#   gemma4_small  — Gemma-4-E4B-it (Q4_K_M, 4K ctx)
+#   gemma4        — Gemma-4-26B-A4B-it (Q4_K_M, 8K ctx, MTP)
 #
 # Usage:
 #   ./_install_android.sh              # interactive menu
@@ -40,7 +40,7 @@ LLAMACPP_TAG="b12387"
 # Unified port: all models use the same port so client configs need no
 # per-model tweaking. The server is started/stopped by model key, but all
 # traffic flows through a single port.
-UNIFIED_PORT="${LLAMA_SERVER_PORT:-8080}"
+UNIFIED_PORT="${LLAMA_SERVER_PORT:-8090}"
 
 # ---------------------------------------------------------------------------
 # Model keys
@@ -103,8 +103,8 @@ model_mtp_url() {
 # Context window
 model_context() {
   case "$1" in
-    gemma4)     echo "131072" ;;
-    gemma4_small) echo "65536" ;;
+    gemma4)     echo "8192" ;;
+    gemma4_small) echo "4096" ;;
   esac
 }
 
@@ -436,8 +436,8 @@ show_menu() {
   echo "  Walbert — llama.cpp Server (Android/Termux)" >&2
   echo "============================================" >&2
   echo "" >&2
-  echo "  1) Gemma-4-26B-A4B-it    (port 8080, 128K ctx, MTP)" >&2
-  echo "  2) Gemma-4-E4B-it       (port 8080, 64K ctx)" >&2
+  echo "  1) Gemma-4-26B-A4B-it    (port 8090, 4K ctx, MTP)" >&2
+  echo "  2) Gemma-4-E4B-it       (port 8090, 64K ctx)" >&2
   echo "  3) Download ALL models" >&2
   echo "  0) Exit" >&2
   echo "" >&2

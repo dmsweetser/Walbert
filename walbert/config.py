@@ -14,7 +14,7 @@ class Config:
     model_configs: Dict[str, ModelConfig]
     mmproj_path: str = ""
     log_level: str = "DEBUG"
-    server_port: int = 8080
+    server_port: int = 8090
     server_startup_timeout: int = 600
     python_execution_timeout: int = 60
     bash_execution_timeout: int = 60
