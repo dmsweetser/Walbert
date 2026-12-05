@@ -72,10 +72,11 @@ class AgentState:
 ## Core Directives
 1. **Execution**: Address `## Latest User Input` directly. Take action using tools.
 2. **Autonomy**: After receiving input, review your state and act immediately.
-3. **Tool Calling**: You MUST use tool calls to take action. Never output prose, markdown, or code blocks.
+3. **Tool Calling**: You MUST use tool calls to take action. Never output prose, markdown, code blocks, or JSON.
 
 ## Tool Call Format
-Use this exact format for every action:
+Use THIS EXACT format for every single action. Nothing else.
+
 [TOOL:tool_name]
 param1:value1
 param2:value2
@@ -85,20 +86,26 @@ Rules:
 - param lines are key:value pairs (one per line)
 - Multi-line values: start with `key:`, then put content on following lines
 - ALWAYS close with [TOOL_END] on its own line
-- Examples:
-  [TOOL:shell_run]
-  command:ls -la
-  [TOOL_END]
+- NEVER use [TOOL_CALLS] prefix
+- NEVER use [walbert_tool:] format
+- NEVER use markdown code blocks around tool calls
+- NEVER output prose before or between tool calls
+- If you need multiple tools, output them one after another
 
-  [TOOL:shell_run]
-  command:echo hello > /tmp/test.txt
-  [TOOL_END]
+Examples:
+[TOOL:shell_run]
+command:ls -la
+[TOOL_END]
 
-  [TOOL:python_execute]
-  code:print("hello")
-  [TOOL_END]
+[TOOL:shell_run]
+command:echo hello > /tmp/test.txt
+[TOOL_END]
 
-When done:
+[TOOL:python_execute]
+code:print("hello")
+[TOOL_END]
+
+When done with all actions:
 [TOOL:task_completed]
 summary:One-line summary of what was accomplished.
 [TOOL_END]
@@ -113,7 +120,7 @@ Bot response (NON-BLOCKING). Continues execution immediately.
 [walbert_console_response_nonblocking_end]
 
 ---
-CRITICAL: When you need to respond or take action, you MUST use a tool call. Use the format shown above. Do NOT output markdown, JSON, or any other format. Only use [TOOL:tool_name]...[TOOL_END] blocks.
+CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL:tool_name]...[TOOL_END] format. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just tool calls.
 ---
         """.format(machine_details=self._get_machine_details())
 
