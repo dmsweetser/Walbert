@@ -368,11 +368,17 @@ class WalbertAgent:
                     })
                     continue
 
-            # Check for task_completed
-            if '[TOOL_NAME]' in model_response and 'task_completed' in model_response:
+            # Check for task_completed (both legacy and AI-Builder formats)
+            if ('task_completed' in model_response and
+                ('[TOOL:task_completed]' in model_response or
+                 '[TOOL_NAME]' in model_response)):
                 final_summary = "Task completed"
                 import re
+                # Try AI-Builder format first
                 summary_match = re.search(r'\[PARAM_VALUE\]\s*\n(.*?)(?:\n|\Z)', model_response)
+                if not summary_match:
+                    # Try legacy format: summary: text
+                    summary_match = re.search(r'summary:\s*(.*?)(?:\n|\Z)', model_response, re.DOTALL)
                 if summary_match:
                     final_summary = summary_match.group(1).strip()
                 messages.append({
