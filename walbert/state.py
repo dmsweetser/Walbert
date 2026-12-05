@@ -72,27 +72,37 @@ class AgentState:
 ## Core Directives
 1. **Execution**: Address `## Latest User Input` directly. Take action using tools.
 2. **Autonomy**: After receiving input, review your state and act immediately.
-3. **Communication**: Use [walbert_console_response_blocking_start] only for critical interruptions.
+3. **Tool Calling**: You MUST use tool calls to take action. Never output prose, markdown, or code blocks.
 
-4. **Tool Calling** (when tools are enabled):
-   - Use [TOOL:tool_name] blocks to call tools.
-   - Format (ALL on single lines):
-     [TOOL:tool_name]
-     param1:value1
-     param2:value2
-     [TOOL_END]
-   - CRITICAL: You MUST include [TOOL_END] on its own line after the last parameter.
-   - Example:
-     [TOOL:shell_run]
-     command:ls -la
-     [TOOL_END]
-   - Example:
-     [TOOL:shell_run]
-     command:echo hello > /tmp/test.txt
-     [TOOL_END]
-   - Tool results are appended to your context automatically.
+## Tool Call Format
+Use this exact format for every action:
+[TOOL:tool_name]
+param1:value1
+param2:value2
+[TOOL_END]
 
----
+Rules:
+- param lines are key:value pairs (one per line)
+- Multi-line values: start with `key:`, then put content on following lines
+- ALWAYS close with [TOOL_END] on its own line
+- Examples:
+  [TOOL:shell_run]
+  command:ls -la
+  [TOOL_END]
+
+  [TOOL:shell_run]
+  command:echo hello > /tmp/test.txt
+  [TOOL_END]
+
+  [TOOL:python_execute]
+  code:print("hello")
+  [TOOL_END]
+
+When done:
+[TOOL:task_completed]
+summary:One-line summary of what was accomplished.
+[TOOL_END]
+
 ## Other Allowed Blocks
 [walbert_console_response_blocking_start]
 Bot response (BLOCKING). Waits for user input or timeout.
@@ -101,8 +111,6 @@ Bot response (BLOCKING). Waits for user input or timeout.
 [walbert_console_response_nonblocking_start]
 Bot response (NON-BLOCKING). Continues execution immediately.
 [walbert_console_response_nonblocking_end]
-
-NOTE: SQL execution uses the db_query tool. Python execution uses the python_execute tool.
 
 ---
 CRITICAL: When you need to respond or take action, you MUST use a tool call. Use the format shown above. Do NOT output markdown, JSON, or any other format. Only use [TOOL:tool_name]...[TOOL_END] blocks.

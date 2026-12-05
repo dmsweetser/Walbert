@@ -2,504 +2,168 @@
 # ============================================================================
 # Walbert — Android Installer (Termux / aarch64)
 # ============================================================================
-# Downloads pre-built llama.cpp release, downloads the requested Gemma model(s),
-# and starts llama-server in the foreground.
+# Downloads pre-built llama.cpp release and the Ministral 3B Unsloth model,
+# then exits. Walbert manages the llama-server process.
 #
-# GPU: Vulkan (if available), otherwise CPU-only
-#
-# Models (smaller quants for Android):
-#   gemma4_small  — Gemma-4-E4B-it (Q4_K_M, 4K ctx)
-#   gemma4        — Gemma-4-26B-A4B-it (Q4_K_M, 8K ctx, MTP)
+# Model: Ministral-3-3B-Instruct-2512 (Unsloth Q2_K quant, ~1.4 GB)
+# Context: 4096 tokens | n_predict: 2048
+# GPU: Vulkan (if available), otherwise CPU
 #
 # Usage:
-#   ./_install_android.sh              # interactive menu
-#   ./_install_android.sh gemma4       # start Gemma-4-26B-A4B-it
-#   ./_install_android.sh gemma4_small # start Gemma-4-E4B-it
-#   ./_install_android.sh all          # download all models (don't start)
+#   ./_install_android.sh              # download everything
+#   ./_install_android.sh --start      # download + start llama-server
 #
 # PREREQUISITES:
 #   1. Install Termux from F-Droid (NOT Play Store)
 #   2. pkg update && pkg install python git curl tar
-#   3. Set environment variables as needed
 # ============================================================================
 
 set -euo pipefail
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
-LLAMACPP_DIR="$WORKDIR/llama.cpp-bin"
-MODEL_BASE_DIR="$WORKDIR/models"
+LLAMACPP_DIR="$WORKDIR/instance/llama.cpp"
+MODEL_DIR="$WORKDIR/instance/models"
+TAG="b12974"
+PORT="${LLAMA_SERVER_PORT:-8080}"
 
-# Pinned llama.cpp release (binaries live on the bNNNNN pre-releases, NOT on
-# /releases/latest, which is a source-only "v1.0.0" release). Bump this to
-# upgrade; asset names verified against b12387.
-LLAMACPP_TAG="b12387"
-
-# Unified port: all models use the same port so client configs need no
-# per-model tweaking. The server is started/stopped by model key, but all
-# traffic flows through a single port.
-UNIFIED_PORT="${LLAMA_SERVER_PORT:-8090}"
-
-# ---------------------------------------------------------------------------
-# Model keys
-# ---------------------------------------------------------------------------
-MODEL_KEYS="gemma4 gemma4_small"
-
-# ---------------------------------------------------------------------------
-# Model attribute lookup functions
-# ---------------------------------------------------------------------------
-model_name() {
-  case "$1" in
-    gemma4)     echo "Gemma-4-26B-A4B" ;;
-    gemma4_small) echo "Gemma-4-E4B-it" ;;
-  esac
-}
-
-model_file() {
-  case "$1" in
-    gemma4)     echo "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf" ;;
-    gemma4_small) echo "gemma-4-E4B-it-Q4_K_M.gguf" ;;
-  esac
-}
-
-model_mmproj_file() {
-  case "$1" in
-    gemma4)     echo "mmproj-F32.gguf" ;;
-    gemma4_small) echo "mmproj-F16.gguf" ;;
-  esac
-}
-
-model_url() {
-  case "$1" in
-    gemma4)     echo "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf?download=true" ;;
-    gemma4_small) echo "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf?download=true" ;;
-  esac
-}
-
-model_mmproj_url() {
-  case "$1" in
-    gemma4)     echo "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/mmproj-F32.gguf?download=true" ;;
-    gemma4_small) echo "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/mmproj-F16.gguf?download=true" ;;
-  esac
-}
-
-# MTP draft (only for models that ship one; empty for others).
-model_mtp_file() {
-  case "$1" in
-    gemma4)     echo "mtp-gemma-4-26B-A4B-it.gguf" ;;
-    gemma4_small) echo "" ;;
-  esac
-}
-
-model_mtp_url() {
-  case "$1" in
-    gemma4)     echo "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/mtp-gemma-4-26B-A4B-it.gguf?download=true" ;;
-    gemma4_small) echo "" ;;
-  esac
-}
-
-# Context window
-model_context() {
-  case "$1" in
-    gemma4)     echo "8192" ;;
-    gemma4_small) echo "4096" ;;
-  esac
-}
-
-# n_predict: -1 = unlimited (bounded by context size).
-model_npredict() {
-  case "$1" in
-    gemma4)     echo "-1" ;;
-    gemma4_small) echo "-1" ;;
-  esac
-}
-
-model_port() {
-  echo "$UNIFIED_PORT"
-}
-
-# Per-model hyperparameters (more conservative for Android)
-model_cache_type_k() {
-  case "$1" in
-    gemma4)     echo "q8_0" ;;
-    gemma4_small) echo "q4_0" ;;
-  esac
-}
-
-model_cache_type_v() {
-  case "$1" in
-    gemma4)     echo "q8_0" ;;
-    gemma4_small) echo "q4_0" ;;
-  esac
-}
-
-model_batch_size() {
-  case "$1" in
-    gemma4)     echo "512" ;;
-    gemma4_small) echo "128" ;;
-  esac
-}
-
-model_ubatch_size() {
-  case "$1" in
-    gemma4)     echo "512" ;;
-    gemma4_small) echo "128" ;;
-  esac
-}
-
-model_temp() {
-  case "$1" in
-    gemma4)     echo "0.7" ;;
-    gemma4_small) echo "0.7" ;;
-  esac
-}
-
-model_top_p() {
-  case "$1" in
-    gemma4)     echo "0.9" ;;
-    gemma4_small) echo "0.8" ;;
-  esac
-}
-
-model_top_k() {
-  case "$1" in
-    gemma4)     echo "50" ;;
-    gemma4_small) echo "25" ;;
-  esac
-}
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-log()  { printf "\033[1;34m[llama_server]\033[0m %s\n" "$*"; }
+log()  { printf "\033[1;34m[walbert]\033[0m %s\n" "$*"; }
 warn() { printf "\033[1;33m[warn] \033[0m %s\n" "$*"; }
 die()  { printf "\033[1;31m[error]\033[0m %s\n" "$*" >&2; exit 1; }
 
-# TLS bypass: certificate verification is DISABLED by default.
-# Set INSECURE_TLS=0 to re-enable certificate verification.
-CURL_EXTRA=()
-if [[ "${INSECURE_TLS:-1}" != "0" ]]; then
-  log "INSECURE_TLS=1 — certificate verification is DISABLED."
-  CURL_EXTRA+=(-k)
-fi
-fetch() { curl -fSL ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} "$@"; }
-
-# Resolve a user-supplied model key to a canonical key.
-resolve_key() {
-  local raw="$1"
-  local k
-  for k in $MODEL_KEYS; do
-    if [[ "$k" == "$raw" ]]; then
-      printf '%s' "$k"
-      return 0
-    fi
-  done
-  return 1
-}
-
-# ---------------------------------------------------------------------------
-# Platform check
-# ---------------------------------------------------------------------------
 [[ "$(uname -s)" == "Linux" ]] || die "This script targets Android (Termux/Linux)."
 [[ "$(uname -m)" == "aarch64" ]] || warn "This script targets aarch64; x86_64 may not work well."
 
-# Detect GPU backend
-USE_VULKAN=false
+# GPU backend
+BACKEND_SUFFIX=""
 if command -v vulkaninfo &>/dev/null || ls /dev/dri &>/dev/null 2>&1; then
-  USE_VULKAN=true
+  BACKEND_SUFFIX="-vulkan"
   log "Vulkan-capable GPU detected."
 else
   log "No Vulkan GPU detected — using CPU-only mode."
 fi
 
-check_prereqs() {
-  command -v curl >/dev/null 2>&1 || die "curl is required."
-  command -v tar  >/dev/null 2>&1 || die "tar is required."
-}
+CURL_EXTRA=()
+if [[ "${INSECURE_TLS:-1}" != "0" ]]; then
+  CURL_EXTRA+=(-k)
+fi
 
-check_memory() {
-  local key="$1"
-  local mem_kb
-  mem_kb=$(grep MemTotal /proc/meminfo | awk '{print $2}')
-  local ram_gb=$((mem_kb / 1024 / 1024))
-  local min_gb
-  case "$key" in
-    gemma4)     min_gb=12 ;;
-    gemma4_small) min_gb=8 ;;
-    *)          min_gb=6 ;;
-  esac
-  if [[ "$ram_gb" -gt 0 ]] && [[ "$ram_gb" -lt "$min_gb" ]]; then
-    warn "This device reports ${ram_gb} GB RAM; $(model_name "$key") at Q4_K_M with a $(model_context "$key")-token context typically wants >= ${min_gb} GB. Consider a smaller context or quant."
-  fi
-}
-
-# ---------------------------------------------------------------------------
-# Download + install pre-built llama.cpp
-# ---------------------------------------------------------------------------
 install_llamacpp() {
-  if [[ -x "$LLAMACPP_DIR/bin/llama-server" ]] || [[ -x "$LLAMACPP_DIR/llama-server" ]]; then
+  if [[ -x "$LLAMACPP_DIR/llama-server" ]]; then
     log "llama-server already installed."
     return 0
   fi
-
-  local tag="$LLAMACPP_TAG"
-  log "Downloading llama.cpp pre-built release (tag: $tag)…"
-
-  local backend_suffix=""
-  if [[ "$USE_VULKAN" == true ]]; then
-    backend_suffix="-vulkan"
+  local url="https://github.com/ggml-org/llama.cpp/releases/download/$TAG/llama-${TAG}-bin-linux-aarch64${BACKEND_SUFFIX}.tar.gz"
+  local tmp=$(mktemp -d)
+  log "Downloading llama.cpp (tag: $TAG, backend: aarch64${BACKEND_SUFFIX})…"
+  if ! curl -fSL ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$tmp/llama.tar.gz" "$url"; then
+    die "Failed to download llama.cpp."
   fi
-
-  local archive_url="https://github.com/ggml-org/llama.cpp/releases/download/$tag/llama-${tag}-bin-linux-aarch64${backend_suffix}.tar.gz"
-  local tmp_dir
-  tmp_dir=$(mktemp -d)
-
-  trap 'rm -rf "$tmp_dir"' EXIT
-
-  fetch -o "$tmp_dir/llama.tar.gz" "$archive_url" \
-    || { die "Failed to download llama.cpp pre-built (linux aarch64${backend_suffix})."; }
-
   mkdir -p "$LLAMACPP_DIR"
-  tar -xzf "$tmp_dir/llama.tar.gz" -C "$tmp_dir"
-
-  local server_path
-  server_path=$(find "$tmp_dir" -type f -name "llama-server" | head -n1 || true)
-  if [[ -z "$server_path" ]]; then
-    die "Could not locate llama-server in the downloaded archive."
+  tar -xzf "$tmp/llama.tar.gz" -C "$tmp"
+  local found=$(find "$tmp" -name "llama-server" -type f 2>/dev/null | head -1)
+  if [[ -n "$found" ]]; then
+    cp "$found" "$LLAMACPP_DIR/llama-server"
+  else
+    die "llama-server binary not found in archive."
   fi
-  local payload_dir
-  payload_dir="$(dirname "$server_path")"
-  if [[ "$(basename "$payload_dir")" == "bin" ]]; then
-    payload_dir="$(dirname "$payload_dir")"
-  fi
-  cp -a "$payload_dir/." "$LLAMACPP_DIR/"
-
-  rm -rf "$tmp_dir"
-  trap - EXIT
-
-  if [[ ! -x "$LLAMACPP_DIR/bin/llama-server" ]] && [[ ! -x "$LLAMACPP_DIR/llama-server" ]]; then
-    die "llama-server binary not found after extraction."
-  fi
-
-  log "llama-server installed (tag: $tag, backend: aarch64${backend_suffix})."
+  chmod +x "$LLAMACPP_DIR/llama-server"
+  rm -rf "$tmp"
+  log "llama-server installed."
 }
 
-# ---------------------------------------------------------------------------
-# Download a single model + mmproj
-# ---------------------------------------------------------------------------
 download_model() {
-  local key="$1"
-  local model_dir="$MODEL_BASE_DIR/$(model_name "$key")"
-  local model_file="$(model_file "$key")"
-  local mmproj_file="$(model_mmproj_file "$key")"
-  local model_url="$(model_url "$key")"
-  local mmproj_url="$(model_mmproj_url "$key")"
-
-  mkdir -p "$model_dir"
-
-  if [[ ! -s "$model_dir/$model_file" ]]; then
-    log "Downloading $(model_name "$key") model…"
-    fetch -C - -o "$model_dir/$model_file" "$model_url" \
-      || { warn "Model download failed: $model_file"; return 1; }
-  else
-    log "Model already present: $model_file"
+  local file="Ministral-3-3B-Instruct-2512-Q2_K.gguf"
+  local url="https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/$file"
+  mkdir -p "$MODEL_DIR"
+  local path="$MODEL_DIR/$file"
+  if [[ -s "$path" ]]; then
+    log "Model already present: $file"
+    return 0
   fi
-
-  if [[ ! -s "$model_dir/$mmproj_file" ]]; then
-    log "Downloading $(model_name "$key") mmproj…"
-    fetch -C - -o "$model_dir/$mmproj_file" "$mmproj_url" \
-      || { warn "mmproj download failed: $mmproj_file"; return 1; }
-  else
-    log "mmproj already present: $mmproj_file"
+  log "Downloading $file (~1.4 GB)…"
+  if ! curl -fSL -C - ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$path" "$url"; then
+    warn "Model download failed."
+    return 1
   fi
-
-  # MTP draft (only for models that ship one).
-  local mtp_file="$(model_mtp_file "$key")"
-  if [[ -n "$mtp_file" ]]; then
-    if [[ ! -s "$model_dir/$mtp_file" ]]; then
-      log "Downloading $(model_name "$key") MTP draft…"
-      fetch -C - -o "$model_dir/$mtp_file" "$(model_mtp_url "$key")" \
-        || warn "MTP draft download failed: $mtp_file — continuing without MTP."
-    else
-      log "MTP draft already present: $mtp_file"
-    fi
-  fi
+  log "Model downloaded: $(du -sh "$path" | cut -f1)"
 }
 
-# ---------------------------------------------------------------------------
-# Start llama-server — one branch per model with fully literal command.
-# ---------------------------------------------------------------------------
+write_config() {
+  mkdir -p "$WORKDIR/instance"
+  python3 -c "
+import json
+config = {
+    'model_configs': {
+        'model': {
+            'model_path': 'instance/models/Ministral-3-3B-Instruct-2512-Q2_K.gguf',
+            'context_size': 4096,
+            'output_tokens': 2048,
+            'temperature': 0.3,
+            'top_p': 0.9,
+            'top_k': 20,
+            'min_p': 0.05
+        }
+    },
+    'llama_binary_path': 'instance/llama.cpp/llama-server',
+    'server_port': $PORT,
+    'server_startup_timeout': 60,
+    'log_level': 'INFO',
+    'python_execution_timeout': 60,
+    'bash_execution_timeout': 60,
+    'autonomous_operation_timeout': 120,
+    'walbert_port': 8081,
+    'udp_port': 9999,
+    'be_presbyterian': True,
+    'peer_communication_enabled': False,
+    'user_input_timeout': 60,
+    'database_path': 'instance/walbert.db',
+    'max_context_tokens': 0,
+    'max_output_tokens': 0,
+    'max_tool_result_length': 10000,
+    'max_steps': 50,
+    'custom_endpoint_url': '',
+    'custom_api_key': '',
+    'custom_model_name': '',
+    'custom_verify_ssl': True,
+    'timeout': 7200
+}
+with open('$WORKDIR/instance/config.json', 'w') as f:
+    json.dump(config, f, indent=2)
+print('Config written.')
+"
+}
+
 start_server() {
-  local key="$1"
-  local model_dir="$MODEL_BASE_DIR/$(model_name "$key")"
-  local model_file="$(model_file "$key")"
-  local mmproj_file="$(model_mmproj_file "$key")"
-
-  if [[ ! -s "$model_dir/$model_file" ]]; then
-    die "Model file missing: $model_dir/$model_file"
+  if [[ ! -x "$LLAMACPP_DIR/llama-server" ]]; then
+    die "llama-server not installed. Run: $0"
   fi
-
-  export PATH="$LLAMACPP_DIR/bin:$LLAMACPP_DIR:$PATH"
-
-  log "Starting llama-server ($(model_name "$key"))…"
-  log "  Model: $model_dir/$model_file"
-  log "  Port:  $(model_port "$key")"
-  log "  Context: $(model_context "$key")"
-  log "  Backend: $(if [[ "$USE_VULKAN" == true ]]; then echo "Vulkan"; else echo "CPU"; fi)"
-
-  local mmproj_args=()
-  if [[ -s "$model_dir/$mmproj_file" ]]; then
-    mmproj_args=(--mmproj "$model_dir/$mmproj_file")
-  else
-    log "  mmproj not found — running text-only."
+  if [[ ! -s "$MODEL_DIR/Ministral-3-3B-Instruct-2512-Q2_K.gguf" ]]; then
+    die "Model not found. Run: $0"
   fi
-
-  case "$key" in
-    gemma4)
-      if [[ -s "$model_dir/mtp-gemma-4-26B-A4B-it.gguf" ]]; then
-        log "  MTP: on (draft-mtp, mtp-gemma-4-26B-A4B-it.gguf)"
-        exec llama-server \
-          -m "$model_dir/$model_file" \
-          ${mmproj_args[@]+"${mmproj_args[@]}"} \
-          --spec-type draft-mtp --spec-draft-model "$model_dir/mtp-gemma-4-26B-A4B-it.gguf" \
-          --alias "$key" \
-          --jinja \
-          --flash-attn on \
-          -c "$(model_context "$key")" \
-          -n "$(model_npredict "$key")" \
-          --cache-type-k "$(model_cache_type_k "$key")" \
-          --cache-type-v "$(model_cache_type_v "$key")" \
-          --batch-size "$(model_batch_size "$key")" \
-          --ubatch-size "$(model_ubatch_size "$key")" \
-          --temp "$(model_temp "$key")" \
-          --top-p "$(model_top_p "$key")" \
-          --top-k "$(model_top_k "$key")" \
-          --host 0.0.0.0 \
-          --port "$(model_port "$key")" \
-          --n-gpu-layers 999
-      else
-        log "  MTP: off (draft not found)"
-        exec llama-server \
-          -m "$model_dir/$model_file" \
-          ${mmproj_args[@]+"${mmproj_args[@]}"} \
-          --alias "$key" \
-          --jinja \
-          --flash-attn on \
-          -c "$(model_context "$key")" \
-          -n "$(model_npredict "$key")" \
-          --cache-type-k "$(model_cache_type_k "$key")" \
-          --cache-type-v "$(model_cache_type_v "$key")" \
-          --batch-size "$(model_batch_size "$key")" \
-          --ubatch-size "$(model_ubatch_size "$key")" \
-          --temp "$(model_temp "$key")" \
-          --top-p "$(model_top_p "$key")" \
-          --top-k "$(model_top_k "$key")" \
-          --host 0.0.0.0 \
-          --port "$(model_port "$key")" \
-          --n-gpu-layers 999
-      fi
-      ;;
-    gemma4_small)
-      exec llama-server \
-        -m "$model_dir/$model_file" \
-        ${mmproj_args[@]+"${mmproj_args[@]}"} \
-        --alias "$key" \
-        --jinja \
-        --flash-attn on \
-        -c "$(model_context "$key")" \
-        -n "$(model_npredict "$key")" \
-        --cache-type-k "$(model_cache_type_k "$key")" \
-        --cache-type-v "$(model_cache_type_v "$key")" \
-        --batch-size "$(model_batch_size "$key")" \
-        --ubatch-size "$(model_ubatch_size "$key")" \
-        --temp "$(model_temp "$key")" \
-        --top-p "$(model_top_p "$key")" \
-        --top-k "$(model_top_k "$key")" \
-        --host 0.0.0.0 \
-        --port "$(model_port "$key")" \
-        --n-gpu-layers 999
-      ;;
-    *)
-      die "Unknown model key: $key"
-      ;;
-  esac
+  log "Starting llama-server on port $PORT…"
+  exec "$LLAMACPP_DIR/llama-server" \
+    -m "$MODEL_DIR/Ministral-3-3B-Instruct-2512-Q2_K.gguf" \
+    --ctx-size 4096 \
+    --n-predict 2048 \
+    --host 0.0.0.0 \
+    --port "$PORT" \
+    --n-gpu-layers 999
 }
 
-# ---------------------------------------------------------------------------
-# Interactive menu
-# ---------------------------------------------------------------------------
-show_menu() {
-  echo "" >&2
-  echo "============================================" >&2
-  echo "  Walbert — llama.cpp Server (Android/Termux)" >&2
-  echo "============================================" >&2
-  echo "" >&2
-  echo "  1) Gemma-4-26B-A4B-it    (port 8090, 4K ctx, MTP)" >&2
-  echo "  2) Gemma-4-E4B-it       (port 8090, 64K ctx)" >&2
-  echo "  3) Download ALL models" >&2
-  echo "  0) Exit" >&2
-  echo "" >&2
-  echo "  Or run: $0 <gemma4|gemma4_small|all>" >&2
-  echo "" >&2
-
-  local choice
-  while true; do
-    read -rp "Select model [1-3, 0=exit]: " choice
-    case "$choice" in
-      1) echo "gemma4"; return 0 ;;
-      2) echo "gemma4_small"; return 0 ;;
-      3) echo "all"; return 0 ;;
-      0) echo "exit"; return 0 ;;
-      *) warn "Invalid choice." ;;
-    esac
-  done
-}
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-main() {
-  local selected="${1:-}"
-
-  check_prereqs
-
-  if [[ -z "$selected" ]]; then
-    selected="$(show_menu)"
-  fi
-
-  case "$selected" in
-    all)
-      install_llamacpp
-      local failed=0 key
-      for key in $MODEL_KEYS; do
-        download_model "$key" || failed=$((failed + 1))
-      done
-      if [[ "$failed" -gt 0 ]]; then
-        warn "$failed model download(s) failed."
-      fi
-      log "All models downloaded. Use $0 <model> to start a server."
-      [[ "$failed" -eq 0 ]] || exit 1
-      ;;
-    exit)
-      log "Goodbye."
-      exit 0
-      ;;
-    *)
-      local key
-      if key=$(resolve_key "$selected"); then
-        install_llamacpp
-        download_model "$key" || die "Model download failed — aborting."
-        check_memory "$key"
-        start_server "$key"
-      else
-        warn "Unknown model: $selected"
-        log "Valid choices: $MODEL_KEYS all"
-        exit 1
-      fi
-      ;;
-  esac
-}
-
-main "$@"
+if [[ "${1:-}" == "--start" ]]; then
+  install_llamacpp
+  download_model
+  write_config
+  start_server
+else
+  install_llamacpp
+  download_model
+  write_config
+  log ""
+  log "Installation complete."
+  log "  Model: $MODEL_DIR/Ministral-3-3B-Instruct-2512-Q2_K.gguf"
+  log "  Server: $LLAMACPP_DIR/llama-server"
+  log ""
+  log "To start the LLM server: $0 --start"
+  log "Then run: python main.py"
+fi

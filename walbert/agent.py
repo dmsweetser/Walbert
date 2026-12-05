@@ -26,7 +26,7 @@ from walbert.model_config import ModelConfig
 from walbert.state import AgentState
 from walbert.comms import NetworkManager
 from walbert.tools.registry import ToolRegistry
-from walbert.tools.parser import ToolParser
+from walbert.tools.parser import parse as parse_tool_calls
 from walbert.tools.executor import ToolExecutor
 from walbert.models.manager import ModelManager
 from walbert.llm_client import LLMClient
@@ -141,7 +141,7 @@ class WalbertAgent:
         )
 
         # Tool system
-        self.tool_parser = ToolParser()
+        self.tool_parser = None  # using module-level parse()
         self.tools = ToolRegistry()
         self.tool_executor = None
 
@@ -358,8 +358,6 @@ class WalbertAgent:
                             f"ERROR: You are repeating the exact same tool call {loop_threshold} times. "
                             f"Your last command was: {first[:200]}\n\n"
                             f"DO NOT repeat that command. Do something DIFFERENT. "
-                            f"List the contents of the arduino_sketch directory with: ls -la /tmp/arduino_sketch\n"
-                            f"Or create a new file with: echo 'code here' > /tmp/arduino_sketch/buzzer.ino\n\n"
                             f"Format:\n"
                             f"[TOOL:shell_run]\n"
                             f"command:ls -la /tmp/arduino_sketch\n"
@@ -368,10 +366,8 @@ class WalbertAgent:
                     })
                     continue
 
-            # Check for task_completed (both legacy and AI-Builder formats)
-            if ('task_completed' in model_response and
-                ('[TOOL:task_completed]' in model_response or
-                 '[TOOL_NAME]' in model_response)):
+            # Check for task_completed
+            if 'task_completed' in model_response and '[TOOL:task_completed]' in model_response:
                 final_summary = "Task completed"
                 import re
                 # Try AI-Builder format first
@@ -389,7 +385,7 @@ class WalbertAgent:
 
             # Parse and execute tool calls
             if self.tools_enabled:
-                tool_blocks = self.tool_parser.parse(model_response)
+                tool_blocks = parse_tool_calls(model_response)
                 if tool_blocks:
                     for tc in tool_blocks:
                         total_tool_calls += 1
@@ -591,7 +587,7 @@ class WalbertAgent:
 
             # Parse and execute tool calls
             if self.tools_enabled:
-                tool_blocks = self.tool_parser.parse(model_response)
+                tool_blocks = parse_tool_calls(model_response)
                 if tool_blocks:
                     for tc in tool_blocks:
                         total_tool_calls += 1
@@ -628,8 +624,12 @@ class WalbertAgent:
                         messages.append({
                             "role": "user",
                             "content": (
-                                "Your response did not include a tool call. "
-                                "To take an action, you MUST output a tool call."
+                                "Your response did not include a tool call. You MUST use a tool call.\n"
+                                "Format:\n"
+                                "[TOOL:shell_run]\n"
+                                "command:ls -la\n"
+                                "[TOOL_END]\n"
+                                "Do NOT output prose, markdown, or code blocks."
                             ),
                         })
             else:
