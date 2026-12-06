@@ -18,7 +18,7 @@ set -euo pipefail
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
 LLAMACPP_DIR="$WORKDIR/instance/llama.cpp"
 MODEL_DIR="$WORKDIR/instance/models"
-TAG="b13023"
+TAG="b12974"
 PORT="${LLAMA_SERVER_PORT:-8080}"
 
 log()  { printf "\033[1;34m[walbert]\033[0m %s\n" "$*"; }
