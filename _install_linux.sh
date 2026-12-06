@@ -18,7 +18,7 @@ set -euo pipefail
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
 LLAMACPP_DIR="$WORKDIR/instance/llama.cpp"
 MODEL_DIR="$WORKDIR/instance/models"
-TAG="b12974"
+TAG="b13023"
 PORT="${LLAMA_SERVER_PORT:-8080}"
 
 log()  { printf "\033[1;34m[walbert]\033[0m %s\n" "$*"; }
@@ -27,21 +27,10 @@ die()  { printf "\033[1;31m[error]\033[0m %s\n" "$*" >&2; exit 1; }
 
 ARCH="$(uname -m)"
 case "$ARCH" in
-  x86_64)  LLAMACPP_ARCH="x86_64" ;;
-  aarch64) LLAMACPP_ARCH="aarch64" ;;
+  x86_64)  LLAMACPP_ARCH="x64" ;;
+  aarch64) LLAMACPP_ARCH="arm64" ;;
   *)       die "Unsupported architecture: $ARCH" ;;
 esac
-
-BACKEND_SUFFIX=""
-if command -v nvidia-smi &>/dev/null; then
-  BACKEND_SUFFIX="-cuda"
-  log "NVIDIA GPU detected — using CUDA backend."
-elif [ -d /opt/rocm ]; then
-  BACKEND_SUFFIX="-rocm"
-  log "AMD GPU detected — using ROCm backend."
-else
-  log "No GPU detected — using CPU-only mode."
-fi
 
 CURL_EXTRA=()
 if [[ "${INSECURE_TLS:-1}" != "0" ]]; then
@@ -53,11 +42,11 @@ install_llamacpp() {
     log "llama-server already installed."
     return 0
   fi
-  local url="https://github.com/ggml-org/llama.cpp/releases/download/$TAG/llama-${TAG}-bin-linux-${LLAMACPP_ARCH}${BACKEND_SUFFIX}.tar.gz"
+  local url="https://github.com/ggml-org/llama.cpp/releases/download/$TAG/llama-${TAG}-bin-linux-${LLAMACPP_ARCH}.tar.gz"
   local tmp=$(mktemp -d)
   log "Downloading llama.cpp (tag: $TAG, arch: $LLAMACPP_ARCH)…"
   if ! curl -fSL ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$tmp/llama.tar.gz" "$url"; then
-    die "Failed to download llama.cpp."
+    die "Failed to download llama.cpp from $url"
   fi
   mkdir -p "$LLAMACPP_DIR"
   tar -xzf "$tmp/llama.tar.gz" -C "$tmp"

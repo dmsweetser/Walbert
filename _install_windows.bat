@@ -18,7 +18,7 @@ setlocal enabledelayedexpansion
 set "WORKDIR=%~dp0"
 set "LLAMACPP_DIR=%WORKDIR%instance\llama.cpp"
 set "MODEL_DIR=%WORKDIR%instance\models"
-set "TAG=b12974"
+set "TAG=b13023"
 set "PORT=8080"
 
 if "%~1"=="--start" goto :start
@@ -30,12 +30,14 @@ if not exist "%LLAMACPP_DIR%\llama-server.exe" (
     set "tmp_dir=%TEMP%\walbert_install"
     mkdir "%tmp_dir%"
     echo [walbert] Downloading llama.cpp...
-    curl -fSL -o "%tmp_dir%\llama.tar.gz" "https://github.com/ggml-org/llama.cpp/releases/download/%TAG%/llama-%TAG%-bin-x86_64-w64-mingw32.tar.gz" || (
+    curl -fSL -o "%tmp_dir%\llama.zip" "https://github.com/ggml-org/llama.cpp/releases/download/%TAG%/llama-%TAG%-bin-win-cpu-x64.zip" || (
         echo [error] Failed to download llama.cpp
         exit /b 1
     )
     mkdir "%LLAMACPP_DIR%"
-    tar -xzf "%tmp_dir%\llama.tar.gz" -C "%tmp_dir%"
+    tar -xzf "%tmp_dir%\llama.zip" -C "%tmp_dir%" 2>nul || (
+        powershell -Command "Expand-Archive -Path '%tmp_dir%\llama.zip' -DestinationPath '%tmp_dir%' -Force"
+    )
     for /r "%tmp_dir%" %%f in (llama-server.exe) do (
         copy /y "%%f" "%LLAMACPP_DIR%\llama-server.exe"
         goto :llama_done
