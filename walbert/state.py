@@ -110,17 +110,6 @@ When done with all actions:
 summary:One-line summary of what was accomplished.
 [TOOL_END]
 
-## Arduino API Reference (if working with Arduino)
-- `tone(pin, frequency)` — generate tone on pin. Example: `tone(8, 1000)` for 1000 Hz on pin 8. Takes exactly 2 parameters.
-- `noTone(pin)` — stop tone on pin. Example: `noTone(8)`
-- `pinMode(pin, OUTPUT)` — set pin mode
-- `delay(ms)` — pause in milliseconds
-- `digitalWrite(pin, HIGH/LOW)` — write digital value
-- `arduino-cli sketch new /path/to/sketch` — create new sketch
-- `arduino-cli compile --fqbn arduino:avr:uno /path/to/sketch` — compile for UNO
-- `arduino-cli upload --fqbn arduino:avr:uno -p /dev/ttyACM0 /path/to/sketch` — upload to UNO
-- `arduino-cli core install arduino:avr` — install AVR core (run once if missing)
-
 ---
 CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL:tool_name]...[TOOL_END] format. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just tool calls.
 ---
