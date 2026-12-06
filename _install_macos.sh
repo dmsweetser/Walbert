@@ -5,7 +5,7 @@
 # Downloads llama.cpp pre-built binaries and the Ministral 3B Unsloth model,
 # then exits. Walbert manages the llama-server process.
 #
-# Model: Ministral-3-3B-Instruct-2512 (Unsloth Q2_K quant, ~1.4 GB)
+# Model: Ministral-3-3B-Instruct-2512 (Unsloth Q4_K_M quant)
 # Context: 4096 tokens | n_predict: 2048
 #
 # Usage:
@@ -59,7 +59,7 @@ install_llamacpp() {
 }
 
 download_model() {
-  local file="Ministral-3-3B-Instruct-2512-Q2_K.gguf"
+  local file="Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
   local url="https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/$file"
   mkdir -p "$MODEL_DIR"
   local path="$MODEL_DIR/$file"
@@ -82,7 +82,7 @@ import json
 config = {
     'model_configs': {
         'model': {
-            'model_path': 'instance/models/Ministral-3-3B-Instruct-2512-Q2_K.gguf',
+            'model_path': 'instance/models/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf',
             'context_size': 4096,
             'output_tokens': 2048,
             'temperature': 0.3,
@@ -124,12 +124,12 @@ start_server() {
   if [[ ! -x "$LLAMACPP_DIR/llama-server" ]]; then
     die "llama-server not installed. Run: $0"
   fi
-  if [[ ! -s "$MODEL_DIR/Ministral-3-3B-Instruct-2512-Q2_K.gguf" ]]; then
+  if [[ ! -s "$MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf" ]]; then
     die "Model not found. Run: $0"
   fi
   log "Starting llama-server on port $PORT (Metal)…"
   exec "$LLAMACPP_DIR/llama-server" \
-    -m "$MODEL_DIR/Ministral-3-3B-Instruct-2512-Q2_K.gguf" \
+    -m "$MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf" \
     --ctx-size 4096 \
     --n-predict 2048 \
     --host 0.0.0.0 \
@@ -148,7 +148,7 @@ else
   write_config
   log ""
   log "Installation complete."
-  log "  Model: $MODEL_DIR/Ministral-3-3B-Instruct-2512-Q2_K.gguf"
+  log "  Model: $MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
   log "  Server: $LLAMACPP_DIR/llama-server"
   log ""
   log "To start the LLM server: $0 --start"

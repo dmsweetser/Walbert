@@ -5,7 +5,7 @@ REM ============================================================================
 REM Downloads llama.cpp pre-built binaries and the Ministral 3B Unsloth model,
 REM then exits. Walbert manages the llama-server process.
 REM
-REM Model: Ministral-3-3B-Instruct-2512 (Unsloth Q2_K quant, ~1.4 GB)
+REM Model: Ministral-3-3B-Instruct-2512 (Unsloth Q4_K_M quant)
 REM Context: 4096 tokens | n_predict: 2048
 REM
 REM Usage:
@@ -53,7 +53,7 @@ if not exist "%LLAMACPP_DIR%\llama-server.exe" (
 )
 
 REM Download model
-set "model_file=Ministral-3-3B-Instruct-2512-Q2_K.gguf"
+set "model_file=Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
 set "model_url=https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/%model_file%"
 if not exist "%MODEL_DIR%" mkdir "%MODEL_DIR%"
 if exist "%MODEL_DIR%\%model_file%" (
@@ -72,7 +72,7 @@ python -c "
 import json
 config = {
     'model_configs': {'model': {
-        'model_path': 'instance/models/Ministral-3-3B-Instruct-2512-Q2_K.gguf',
+        'model_path': 'instance/models/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf',
         'context_size': 4096, 'output_tokens': 2048,
         'temperature': 0.3, 'top_p': 0.9, 'top_k': 20, 'min_p': 0.05
     }},
