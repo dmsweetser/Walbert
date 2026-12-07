@@ -3,14 +3,13 @@ REM ============================================================================
 REM Walbert - Windows Installer (x86_64)
 REM ============================================================================
 REM Downloads llama.cpp pre-built binaries and the Ministral 3B Unsloth model,
-REM then exits. Walbert manages the llama-server process.
+REM then exits. Walbert manages the llama-server process at runtime.
 REM
 REM Model: Ministral-3-3B-Instruct-2512 (Unsloth Q4_K_M quant)
 REM Context: 4096 tokens | n_predict: 2048
 REM
 REM Usage:
 REM   _install_windows.bat              # download everything
-REM   _install_windows.bat --start      # download + start llama-server
 REM ============================================================================
 
 setlocal enabledelayedexpansion
@@ -20,8 +19,6 @@ set "LLAMACPP_DIR=%WORKDIR%instance\llama.cpp"
 set "MODEL_DIR=%WORKDIR%instance\models"
 set "TAG=b13041"
 set "PORT=8080"
-
-if "%~1"=="--start" goto :start
 
 echo [walbert] Downloading llama.cpp and Ministral 3B model...
 
@@ -103,10 +100,5 @@ echo [walbert] Installation complete.
 echo   Model: %MODEL_DIR%\%model_file%
 echo   Server: %LLAMACPP_DIR%\llama-server.exe
 echo.
-echo To start the LLM server: %~0 --start
-echo Then run: python main.py
+echo Run: python main.py
 goto :eof
-
-:start
-echo [walbert] Starting llama-server on port %PORT%...
-"%LLAMACPP_DIR%\llama-server.exe" -m "%MODEL_DIR%\%model_file%" --ctx-size 4096 --n-predict 2048 --host 0.0.0.0 --port %PORT%

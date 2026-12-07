@@ -3,14 +3,13 @@
 # Walbert — Linux Installer (x86_64 / aarch64)
 # ============================================================================
 # Downloads llama.cpp pre-built binaries and the Ministral 3B Unsloth model,
-# then exits. Walbert manages the llama-server process.
+# then exits. Walbert manages the llama-server process at runtime.
 #
 # Model: Ministral-3-3B-Instruct-2512 (Unsloth Q4_K_M quant)
 # Context: 4096 tokens | n_predict: 2048
 #
 # Usage:
 #   ./_install_linux.sh              # download everything
-#   ./_install_linux.sh --start      # download + start llama-server
 # ============================================================================
 
 set -euo pipefail
@@ -44,7 +43,7 @@ install_llamacpp() {
   fi
   local url="https://github.com/ggml-org/llama.cpp/releases/download/$TAG/llama-${TAG}-bin-ubuntu-${LLAMACPP_ARCH}.tar.gz"
   local tmp=$(mktemp -d)
-  log "Downloading llama.cpp (tag: $TAG, arch: $LLAMACPP_ARCH)…"
+  log "Downloading llama.cpp (tag: $TAG, arch: $LLAMACPP_ARCH)..."
   if ! curl -fSL ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$tmp/llama.tar.gz" "$url"; then
     die "Failed to download llama.cpp from $url"
   fi
@@ -70,7 +69,7 @@ download_model() {
     log "Model already present: $file"
     return 0
   fi
-  log "Downloading $file (~1.4 GB)…"
+  log "Downloading $file (~1.4 GB)..."
   if ! curl -fSL -C - ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$path" "$url"; then
     warn "Model download failed."
     return 1
@@ -123,36 +122,12 @@ print('Config written.')
 "
 }
 
-start_server() {
-  if [[ ! -x "$LLAMACPP_DIR/llama-server" ]]; then
-    die "llama-server not installed. Run: $0"
-  fi
-  if [[ ! -s "$MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf" ]]; then
-    die "Model not found. Run: $0"
-  fi
-  log "Starting llama-server on port $PORT…"
-  exec "$LLAMACPP_DIR/llama-server" \
-    -m "$MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf" \
-    --ctx-size 4096 \
-    --n-predict 2048 \
-    --host 0.0.0.0 \
-    --port "$PORT"
-}
-
-if [[ "${1:-}" == "--start" ]]; then
-  install_llamacpp
-  download_model
-  write_config
-  start_server
-else
-  install_llamacpp
-  download_model
-  write_config
-  log ""
-  log "Installation complete."
-  log "  Model: $MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
-  log "  Server: $LLAMACPP_DIR/llama-server"
-  log ""
-  log "To start the LLM server: $0 --start"
-  log "Then run: python main.py"
-fi
+install_llamacpp
+download_model
+write_config
+log ""
+log "Installation complete."
+log "  Model: $MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
+log "  Server: $LLAMACPP_DIR/llama-server"
+log ""
+log "Run: python main.py"
