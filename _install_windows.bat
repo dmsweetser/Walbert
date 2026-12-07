@@ -18,7 +18,7 @@ setlocal enabledelayedexpansion
 set "WORKDIR=%~dp0"
 set "LLAMACPP_DIR=%WORKDIR%instance\llama.cpp"
 set "MODEL_DIR=%WORKDIR%instance\models"
-set "TAG=b13023"
+set "TAG=b13041"
 set "PORT=8080"
 
 if "%~1"=="--start" goto :start

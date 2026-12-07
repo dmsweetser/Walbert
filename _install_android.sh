@@ -23,7 +23,7 @@ set -euo pipefail
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
 LLAMACPP_DIR="$WORKDIR/instance/llama.cpp"
 MODEL_DIR="$WORKDIR/instance/models"
-TAG="b13023"
+TAG="b13041"
 PORT="${LLAMA_SERVER_PORT:-8080}"
 
 log()  { printf "\033[1;34m[walbert]\033[0m %s\n" "$*"; }
@@ -43,7 +43,7 @@ install_llamacpp() {
     log "llama-server already installed."
     return 0
   fi
-  local url="https://github.com/ggml-org/llama.cpp/releases/download/$TAG/llama-${TAG}-bin-linux-arm64.tar.gz"
+  local url="https://github.com/ggml-org/llama.cpp/releases/download/$TAG/llama-${TAG}-bin-android-arm64.tar.gz"
   local tmp=$(mktemp -d)
   log "Downloading llama.cpp (tag: $TAG, arch: arm64)…"
   if ! curl -fSL ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$tmp/llama.tar.gz" "$url"; then
