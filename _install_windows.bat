@@ -3,7 +3,8 @@ REM ============================================================================
 REM Walbert - Windows Installer (x86_64)
 REM ============================================================================
 REM Downloads llama.cpp pre-built binaries and the Ministral 3B Unsloth model,
-REM then exits. Walbert manages the llama-server process at runtime.
+REM creates a Python virtual environment, and installs Python dependencies.
+REM Walbert manages the llama-server process at runtime.
 REM
 REM Model: Ministral-3-3B-Instruct-2512 (Unsloth Q4_K_M quant)
 REM Context: 4096 tokens | n_predict: 2048
@@ -17,6 +18,7 @@ setlocal enabledelayedexpansion
 set "WORKDIR=%~dp0"
 set "LLAMACPP_DIR=%WORKDIR%instance\llama.cpp"
 set "MODEL_DIR=%WORKDIR%instance\models"
+set "VENV_DIR=%WORKDIR%venv"
 set "TAG=b13041"
 set "PORT=8080"
 
@@ -64,6 +66,17 @@ if exist "%MODEL_DIR%\%model_file%" (
     )
 )
 
+REM Create venv and install Python dependencies
+if not exist "%VENV_DIR%\Scripts\python.exe" (
+    echo [walbert] Creating Python virtual environment...
+    python -m venv "%VENV_DIR%"
+    echo [walbert] Installing Python dependencies...
+    "%VENV_DIR%\Scripts\pip.exe" install -r "%WORKDIR%requirements.txt"
+    echo [walbert] Python dependencies installed.
+) else (
+    echo [walbert] Python virtual environment already exists.
+)
+
 REM Write config
 if not exist "%WORKDIR%instance" mkdir "%WORKDIR%instance"
 echo [walbert] Writing config...
@@ -99,6 +112,8 @@ echo.
 echo [walbert] Installation complete.
 echo   Model: %MODEL_DIR%\%model_file%
 echo   Server: %LLAMACPP_DIR%\llama-server.exe
+echo   Python venv: %VENV_DIR%
 echo.
-echo Run: python main.py
+echo Run: %VENV_DIR%\Scripts\python.exe main.py
+echo   Or:  activate the venv first, then: python main.py
 goto :eof

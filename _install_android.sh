@@ -3,7 +3,8 @@
 # Walbert — Android Installer (Termux / aarch64)
 # ============================================================================
 # Downloads pre-built llama.cpp release and the Ministral 3B Unsloth model,
-# then exits. Walbert manages the llama-server process at runtime.
+# creates a Python virtual environment, and installs Python dependencies.
+# Walbert manages the llama-server process at runtime.
 #
 # Model: Ministral-3-3B-Instruct-2512 (Unsloth Q4_K_M quant)
 # Context: 4096 tokens | n_predict: 2048
@@ -22,6 +23,7 @@ set -euo pipefail
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
 LLAMACPP_DIR="$WORKDIR/instance/llama.cpp"
 MODEL_DIR="$WORKDIR/instance/models"
+VENV_DIR="$WORKDIR/venv"
 TAG="b13041"
 PORT="${LLAMA_SERVER_PORT:-8080}"
 
@@ -78,6 +80,18 @@ download_model() {
   log "Model downloaded: $(du -sh "$path" | cut -f1)"
 }
 
+install_venv() {
+  if [[ -f "$VENV_DIR/bin/python" ]]; then
+    log "Python virtual environment already exists."
+    return 0
+  fi
+  log "Creating Python virtual environment..."
+  python3 -m venv "$VENV_DIR"
+  log "Installing Python dependencies..."
+  "$VENV_DIR/bin/pip" install -r "$WORKDIR/requirements_android.txt"
+  log "Python dependencies installed."
+}
+
 write_config() {
   mkdir -p "$WORKDIR/instance"
   python3 -c "
@@ -125,10 +139,13 @@ print('Config written.')
 
 install_llamacpp
 download_model
+install_venv
 write_config
 log ""
 log "Installation complete."
 log "  Model: $MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
 log "  Server: $LLAMACPP_DIR/llama-server"
+log "  Python venv: $VENV_DIR"
 log ""
-log "Run: python main.py"
+log "Run: source $VENV_DIR/bin/activate && python main.py"
+log "  Or:  $VENV_DIR/bin/python main.py"
