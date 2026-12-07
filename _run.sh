@@ -18,6 +18,8 @@
 
 set -euo pipefail
 
+WORKDIR="$(cd "$(dirname "$0")" && pwd)"
+
 PORT="${1:-${LLAMA_SERVER_PORT:-8090}}"
 
 echo "============================================"
@@ -27,4 +29,9 @@ echo ""
 echo "  Connecting to model server at localhost:$PORT"
 echo ""
 
-exec python main.py --port "$PORT" "$@"
+# Use venv python if it exists, otherwise fall back to system python
+if [[ -f "$WORKDIR/venv/bin/python" ]]; then
+    exec "$WORKDIR/venv/bin/python" main.py --port "$PORT" "$@"
+else
+    exec python main.py --port "$PORT" "$@"
+fi
