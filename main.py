@@ -188,6 +188,83 @@ def _paged_output(text):
     print(f"{chr(10)}")
 
 
+def handle_commands(agent, user_input, input_queue, interrupt_event):
+    """Handle special commands. Returns True if command was handled, False otherwise."""
+    cmd = user_input.lower()
+    if cmd in ['exit', 'quit']:
+        input_queue.put(("exit",))
+        return True
+    elif cmd == 'help':
+        print_welcome_message(agent)
+        return True
+    elif cmd == 'peer on':
+        agent.enable_peer_communication()
+        return True
+    elif cmd == 'peer off':
+        agent.disable_peer_communication()
+        return True
+    elif cmd == 'log on':
+        agent.print_raw = True
+        print(f"{chr(10)}Raw log output enabled. All block executions will be printed.")
+        return True
+    elif cmd == 'log off':
+        agent.print_raw = False
+        print(f"{chr(10)}Raw log output disabled. Only console responses will be shown.")
+        return True
+    elif cmd == 'tools on':
+        agent.tools_enabled = True
+        print(f"{chr(10)}Tool calling enabled.")
+        return True
+    elif cmd == 'tools off':
+        agent.tools_enabled = False
+        print(f"{chr(10)}Tool calling disabled.")
+        return True
+    elif cmd == 'show user_awareness':
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- AWARENESS ---\n{agent.state._user_awareness}\n--- END ---")
+        else:
+            print(f"{chr(10)}No awareness data available yet.")
+        return True
+    elif cmd == 'show immediate_task':
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- IMMEDIATE_TASK ---\n{agent.state._immediate_task}\n--- END ---")
+        else:
+            print(f"{chr(10)}No immediate task data available yet.")
+        return True
+    elif cmd == 'show impediment':
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- IMPEDIMENT ---\n{agent.state._impediment}\n--- END ---")
+        else:
+            print(f"{chr(10)}No impediment data available yet.")
+        return True
+    elif cmd == 'show user_directive':
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- USER DIRECTIVE ---\n{agent.state._user_directive}\n--- END ---")
+        else:
+            print(f"{chr(10)}No user directive data available yet.")
+        return True
+    elif cmd == 'show ultimate_task':
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- ULTIMATE_TASK ---\n{agent.state._ultimate_task}\n--- END ---")
+        else:
+            print(f"{chr(10)}No ultimate task data available yet.")
+        return True
+    elif cmd == 'show schema':
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- DB SCHEMA ---\n{agent.state.db_schema}\n--- END ---")
+        else:
+            print(f"{chr(10)}No schema data available yet.")
+        return True
+    elif cmd == 'list tools':
+        if hasattr(agent, 'tools') and agent.tools:
+            tools_text = agent.tools.to_prompt_format()
+            _paged_output(tools_text)
+        else:
+            print(f"{chr(10)}Tools not initialized.")
+        return True
+    return False
+
+
 def run_main_loop(agent, input_queue, interrupt_event):
     """Shared main loop logic for both headless and non-headless modes."""
     try:
@@ -220,77 +297,19 @@ def run_main_loop(agent, input_queue, interrupt_event):
                 # No input from any source, continue waiting
                 continue
 
-            if user_input.lower() in ['exit', 'quit']:
-                input_queue.put(("exit",))
-                break
-            elif user_input.lower() == 'help':
-                print_welcome_message(agent)
-            elif user_input.lower() == 'peer on':
-                agent.enable_peer_communication()
-            elif user_input.lower() == 'peer off':
-                agent.disable_peer_communication()
-            elif user_input.lower() == 'log on':
-                agent.print_raw = True
-                print(f"{chr(10)}Raw log output enabled. All block executions will be printed.")
-            elif user_input.lower() == 'log off':
-                agent.print_raw = False
-                print(f"{chr(10)}Raw log output disabled. Only console responses will be shown.")
-            elif user_input.lower() == 'tools on':
-                agent.tools_enabled = True
-                print(f"{chr(10)}Tool calling enabled.")
-            elif user_input.lower() == 'tools off':
-                agent.tools_enabled = False
-                print(f"{chr(10)}Tool calling disabled.")
-            elif user_input.lower() == 'show user_awareness':
-                if hasattr(agent, 'state') and agent.state:
-                    _paged_output(f"--- AWARENESS ---\n{agent.state._user_awareness}\n--- END ---")
-                else:
-                    print(f"{chr(10)}No awareness data available yet.")
-            elif user_input.lower() == 'show ultimate_task':
-                if hasattr(agent, 'state') and agent.state:
-                    _paged_output(f"--- ULTIMATE_TASK ---\n{agent.state._ultimate_task}\n--- END ---")
-                else:
-                    print(f"{chr(10)}No ultimate task data available yet.")
-            elif user_input.lower() == 'show immediate_task':
-                if hasattr(agent, 'state') and agent.state:
-                    _paged_output(f"--- IMMEDIATE_TASK ---\n{agent.state._immediate_task}\n--- END ---")
-                else:
-                    print(f"{chr(10)}No immediate task data available yet.")
-            elif user_input.lower() == 'show impediment':
-                if hasattr(agent, 'state') and agent.state:
-                    _paged_output(f"--- IMPEDIMENT ---\n{agent.state._impediment}\n--- END ---")
-                else:
-                    print(f"{chr(10)}No impediment data available yet.")
-            elif user_input.lower() == 'show user_directive':
-                if hasattr(agent, 'state') and agent.state:
-                    _paged_output(f"--- USER DIRECTIVE ---\n{agent.state._user_directive}\n--- END ---")
-                else:
-                    print(f"{chr(10)}No user directive data available yet.")
-            elif user_input.lower() == 'show schema':
-                if hasattr(agent, 'state') and agent.state:
-                    _paged_output(f"--- DB SCHEMA ---\n{agent.state.db_schema}\n--- END ---")
-                else:
-                    print(f"{chr(10)}No schema data available yet.")
-            elif user_input.lower() == 'list tools':
-                if hasattr(agent, 'tools') and agent.tools:
-                    tools_text = agent.tools.to_prompt_format()
-                    _paged_output(tools_text)
-                else:
-                    print(f"{chr(10)}Tools not initialized.")
-            elif user_input == "":
-                # Empty line from user, ignore it
+            if handle_commands(agent, user_input, input_queue, interrupt_event):
                 continue
-            else:
-                # Process user input through the agent
-                print(f"{chr(10)}Walbert has received your request.")
-                print("Press ENTER to interrupt Walbert at any time.")
-                try:
-                    response = agent._generate_response(user_input, interrupt_event)
-                    if response:
-                        print(f"{chr(10)}{response}")
-                except Exception as e:
-                    logger.error(f"Error processing user input: {e}", exc_info=True)
-                    print(f"{chr(10)}[Error: {e}]")
+
+            # Process user input through the agent
+            print(f"{chr(10)}Walbert has received your request.")
+            print("Press ENTER to interrupt Walbert at any time.")
+            try:
+                response = agent._generate_response(user_input, interrupt_event)
+                if response:
+                    print(f"{chr(10)}{response}")
+            except Exception as e:
+                logger.error(f"Error processing user input: {e}", exc_info=True)
+                print(f"{chr(10)}[Error: {e}]")
     except KeyboardInterrupt:
         print(f"{chr(10)}Goodbye!")
         input_queue.put(("exit",))
