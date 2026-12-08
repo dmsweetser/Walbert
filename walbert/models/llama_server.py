@@ -73,7 +73,7 @@ class LlamaServerManager:
             "--port", str(self.port),
             "--log-disable",
             "--jinja",
-            "--flash-attn", "on",
+            "--flash-attn",
         ]
 
         # Add mmproj for multimodal models
@@ -82,10 +82,17 @@ class LlamaServerManager:
 
         logger.info(f"Starting llama-server: {' '.join(cmd)}")
 
+        # Create a log file for stderr to capture errors
+        error_log_path = os.path.join(os.path.dirname(self.model_path), "llama_server_error.log")
+        
+        # We use a context manager or just open it. Since it's a background process, 
+        # we'll open it in append mode.
+        error_log = open(error_log_path, "a")
+
         self.server_proc = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=error_log,
             start_new_session=True,  # Detach from parent
         )
 
