@@ -37,8 +37,10 @@ if not exist "%LLAMACPP_DIR%\llama-server.exe" (
     tar -xzf "%tmp_dir%\llama.zip" -C "%tmp_dir%" 2>nul || (
         powershell -Command "Expand-Archive -Path '%tmp_dir%\llama.zip' -DestinationPath '%tmp_dir%' -Force"
     )
-    for /r "%tmp_dir%" %%f in (llama-server.exe) do (
-        copy /y "%%f" "%LLAMACPP_DIR%\llama-server.exe"
+    REM Copy the entire extracted directory (binary + all .dll files) to avoid
+    REM version mismatch between llama-server and its dependent libraries.
+    for /d %%d in ("%tmp_dir%\llama-*") do (
+        xcopy /e /y /i "%%d\*" "%LLAMACPP_DIR%\"
         goto :llama_done
     )
     :llama_done
@@ -48,7 +50,7 @@ if not exist "%LLAMACPP_DIR%\llama-server.exe" (
         exit /b 1
     )
     rmdir /s /q "%tmp_dir%"
-    echo [walbert] llama-server installed.
+    echo [walbert] llama.cpp installed.
 ) else (
     echo [walbert] llama-server already installed.
 )

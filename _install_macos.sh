@@ -47,16 +47,17 @@ install_llamacpp() {
   fi
   mkdir -p "$LLAMACPP_DIR"
   tar -xzf "$tmp/llama.tar.gz" -C "$tmp"
-  local found=$(find "$tmp" -name "llama-server" -type f 2>/dev/null | head -1)
-  if [[ -n "$found" ]]; then
-    cp "$found" "$LLAMACPP_DIR/llama-server"
+  # Copy the entire extracted directory (binary + all .dylib files) to avoid
+  # version mismatch between llama-server and its dependent libraries.
+  local src_dir=$(find "$tmp" -maxdepth 1 -type d -name "llama-*" | head -1)
+  if [[ -n "$src_dir" ]]; then
+    cp -a "$src_dir"/. "$LLAMACPP_DIR/"
+    xattr -dr com.apple.quarantine "$LLAMACPP_DIR/llama-server" 2>/dev/null || true
   else
-    die "llama-server binary not found in archive."
+    die "llama directory not found in archive."
   fi
-  chmod +x "$LLAMACPP_DIR/llama-server"
-  xattr -dr com.apple.quarantine "$LLAMACPP_DIR/llama-server" 2>/dev/null || true
   rm -rf "$tmp"
-  log "llama-server installed."
+  log "llama.cpp installed."
 }
 
 download_model() {
