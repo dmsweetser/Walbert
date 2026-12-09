@@ -25,7 +25,7 @@ LLAMACPP_DIR="$WORKDIR/instance/llama.cpp"
 MODEL_DIR="$WORKDIR/instance/models"
 VENV_DIR="$WORKDIR/venv"
 TAG="b13041"
-PORT="${LLAMA_SERVER_PORT:-8080}"
+PORT="${LLAMA_SERVER_PORT:-8090}"
 
 log()  { printf "\033[1;34m[walbert]\033[0m %s\n" "$*"; }
 warn() { printf "\033[1;33m[warn] \033[0m %s\n" "$*"; }

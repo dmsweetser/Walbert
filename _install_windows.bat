@@ -20,7 +20,7 @@ set "LLAMACPP_DIR=%WORKDIR%instance\llama.cpp"
 set "MODEL_DIR=%WORKDIR%instance\models"
 set "VENV_DIR=%WORKDIR%venv"
 set "TAG=b13041"
-set "PORT=8080"
+set "PORT=8090"
 
 echo [walbert] Downloading llama.cpp and Ministral 3B model...
 
@@ -91,7 +91,7 @@ config = {
         'temperature': 0.3, 'top_p': 0.9, 'top_k': 20, 'min_p': 0.05
     }},
     'llama_binary_path': 'instance/llama.cpp/llama-server',
-    'server_port': 8080, 'server_startup_timeout': 60,
+    'server_port': 8090, 'server_startup_timeout': 60,
     'log_level': 'INFO',
     'python_execution_timeout': 60, 'bash_execution_timeout': 60,
     'autonomous_operation_timeout': 120,
