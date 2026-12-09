@@ -2,21 +2,16 @@
 
 Adopted from AI-Builder engine best practices:
 - Uses ToolResult for consistent return types
-- Supports both class-based tools (BaseTool subclasses) and legacy handler-path tools
+- Supports class-based tools (BaseTool subclasses)
 - Proper error handling, logging, and result length limits
 - Max result length truncation to prevent context bloat
 """
 
-import importlib
 import logging
-import json
-import os
-import sys
-import tempfile
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Any, Dict, Tuple
 
 from walbert.tools.base import BaseTool, ToolResult
-from walbert.tools.security import ToolError, SecurityError, EngineError
+from walbert.tools.security import ToolError, SecurityError
 
 logger = logging.getLogger("walbert.tools.executor")
 
@@ -43,7 +38,6 @@ class ToolExecutor:
 
     Supports:
     - Class-based tools (BaseTool subclasses with execute(params) -> ToolResult)
-    - Legacy handler-path tools (function references like "module.func")
 
     Features (from AI-Builder):
     - Max result length truncation to prevent context bloat
@@ -76,6 +70,7 @@ class ToolExecutor:
 
         try:
             result = self._invoke_tool(tool, tool_name, params)
+
             if not isinstance(result, ToolResult):
                 return {
                     "success": False,
@@ -104,49 +99,15 @@ class ToolExecutor:
     def _invoke_tool(
         self, tool: Any, tool_name: str, params: Dict[str, str]
     ) -> ToolResult:
-        """Invoke a tool, handling both class-based and legacy handler-path formats."""
+        """Invoke a tool by name with parameters."""
         # Class-based tool (BaseTool subclass)
         if isinstance(tool, BaseTool):
             return tool.execute(params)
 
-        # Legacy handler-path tool
-        if isinstance(tool, dict) and "handler" in tool:
-            handler_path = tool["handler"]
-            return self._invoke_handler(handler_path, params)
-
-        # Tool registered without handler (custom class)
+        # Tool registered without being a BaseTool but has an execute method
         if hasattr(tool, "execute") and callable(getattr(tool, "execute")):
             return tool.execute(params)
 
         return ToolResult(
             False, "", error=f"No handler defined for tool: {tool_name}"
         )
-
-    def _invoke_handler(
-        self, handler_path: str, params: Dict[str, str]
-    ) -> ToolResult:
-        """Import and invoke a handler function by dotted path.
-
-        The handler function receives **kwargs and returns a string result.
-        Wraps the string result in a ToolResult.
-        """
-        module_path, func_name = handler_path.rsplit(".", 1)
-        try:
-            module = importlib.import_module(module_path)
-            func = getattr(module, func_name)
-        except (ImportError, AttributeError) as e:
-            raise ImportError(f"Cannot load handler '{handler_path}': {e}")
-
-        try:
-            result_str = func(**params)
-            return ToolResult(
-                success=True,
-                content=str(result_str),
-                summary=f"Executed {func_name}",
-            )
-        except Exception as e:
-            return ToolResult(
-                success=False,
-                content="",
-                error=f"Handler error in {func_name}: {str(e)}",
-            )

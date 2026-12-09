@@ -17,130 +17,78 @@ import os
 import logging
 import uuid
 from typing import Dict, Any, Optional, List
-from dataclasses import dataclass, field
 
 from walbert.tools.base import BaseTool, ToolResult
 from walbert.tools.security import ToolError, EngineError
 
 logger = logging.getLogger("walbert.tools.registry")
 
-DEFAULT_TOOLS = {
-    "shell_run": {
-        "name": "shell_run",
-        "description": "Execute a shell command and return stdout, stderr, and exit code.",
-        "parameters": {
-            "command": {"type": "string", "description": "Shell command to execute", "required": True},
-            "timeout": {"type": "integer", "description": "Timeout in seconds", "required": False, "default": 60}
-        },
-        "category": "system",
-        "handler": "walbert.tools.builtins.shell.run_command"
-    },
-    "shell_script": {
-        "name": "shell_script",
-        "description": "Write a script to a file and execute it. Returns stdout, stderr, and exit code.",
-        "parameters": {
-            "script": {"type": "string", "description": "Script content (bash or python)", "required": True},
-            "language": {"type": "string", "description": "Script language: 'bash' or 'python'", "required": False, "default": "bash"},
-            "timeout": {"type": "integer", "description": "Timeout in seconds", "required": False, "default": 120}
-        },
-        "category": "system",
-        "handler": "walbert.tools.builtins.shell.run_script"
-    },
-    "python_execute": {
-        "name": "python_execute",
-        "description": "Execute Python code in a subprocess.",
-        "parameters": {
-            "code": {"type": "string", "description": "Python source code to execute", "required": True},
-            "timeout": {"type": "integer", "description": "Max execution time in seconds", "required": False, "default": 60}
-        },
-        "category": "system",
-        "handler": "walbert.tools.builtins.python.execute_python"
-    },
-    "peer_send": {
-        "name": "peer_send",
-        "description": "Send a message to a peer Walbert instance on the network.",
-        "parameters": {
-            "peer_ip": {"type": "string", "description": "IP address of the peer", "required": True},
-            "message": {"type": "string", "description": "Message text to send", "required": True}
-        },
-        "category": "network",
-        "handler": "walbert.tools.builtins.shell.peer_send"
-    },
-    "create_tool": {
-        "name": "create_tool",
-        "description": "Create a new persistent tool. The tool will be saved and available for all future conversations.",
-        "parameters": {
-            "tool_name": {"type": "string", "description": "Unique name (lowercase, no spaces)", "required": True},
-            "description": {"type": "string", "description": "What this tool does", "required": True},
-            "parameters_json": {"type": "string", "description": "JSON object defining parameters", "required": True},
-            "handler_code": {"type": "string", "description": "Python function that implements the tool", "required": True}
-        },
-        "category": "system",
-        "handler": "walbert.tools.builtins.shell.create_tool"
-    },
-    "list_tools": {
-        "name": "list_tools",
-        "description": "List all available tools with their names, descriptions, and parameters.",
-        "parameters": {},
-        "category": "system",
-        "handler": "walbert.tools.builtins.shell.list_tools"
-    },
-    "get_tool": {
-        "name": "get_tool",
-        "description": "Get the full definition of a specific tool by name.",
-        "parameters": {
-            "tool_name": {"type": "string", "description": "Name of the tool to look up", "required": True}
-        },
-        "category": "system",
-        "handler": "walbert.tools.builtins.shell.get_tool"
-    },
-    "db_query": {
-        "name": "db_query",
-        "description": "Execute a SQL query against the Walbert SQLite database.",
-        "parameters": {
-            "db_path": {"type": "string", "description": "Path to SQLite database", "required": False, "default": "instance/walbert.db"},
-            "sql": {"type": "string", "description": "SQL statement to execute", "required": True}
-        },
-        "category": "database",
-        "handler": "walbert.database.manager.execute_sql"
-    },
-    "task_completed": {
-        "name": "task_completed",
-        "description": "Signal that the task is complete. Use this as the FINAL tool call when all work is done. Provide a summary of all changes made. The run will IMMEDIATELY stop after this tool is executed.",
-        "parameters": {
-            "summary": {"type": "string", "description": "Summary of all changes made", "required": True}
-        },
-        "category": "system",
-        "handler": "walbert.tools.builtins.system.task_completed"
-    },
-    "respond_to_user": {
-        "name": "respond_to_user",
-        "description": "Communicate findings, status updates, or questions to the user. Unlike task_completed, this does NOT end the run.",
-        "parameters": {
-            "message": {"type": "string", "description": "Message to communicate to the user", "required": True}
-        },
-        "category": "system",
-        "handler": "walbert.tools.builtins.system.respond_to_user"
-    },
-    "request_user_input": {
-        "name": "request_user_input",
-        "description": "Request interactive input from the user. The agent will pause and wait for the user to respond.",
-        "parameters": {
-            "question": {"type": "string", "description": "Question to ask the user", "required": True},
-            "timeout": {"type": "integer", "description": "Timeout in seconds", "required": False, "default": 300}
-        },
-        "category": "system",
-        "handler": "walbert.tools.builtins.system.request_user_input"
-    },
+
+# ---------------------------------------------------------------------------
+# Default tool instances (class-based — no handler strings)
+# ---------------------------------------------------------------------------
+
+def _make_shell_run():
+    from walbert.tools.builtins.shell import ShellRunTool
+    return ShellRunTool("")
+
+
+def _make_shell_script():
+    from walbert.tools.builtins.shell import ShellScriptTool
+    return ShellScriptTool("")
+
+
+def _make_python_execute():
+    from walbert.tools.builtins.python import ExecutePythonTool
+    return ExecutePythonTool("")
+
+
+def _make_peer_send():
+    from walbert.tools.builtins.shell import PeerSendTool
+    return PeerSendTool("")
+
+
+def _make_task_completed():
+    from walbert.tools.builtins.system import TaskCompletedTool
+    return TaskCompletedTool("")
+
+
+def _make_respond_to_user():
+    from walbert.tools.builtins.system import RespondToUserTool
+    return RespondToUserTool()
+
+
+def _make_request_user_input():
+    from walbert.tools.builtins.system import RequestUserInputTool
+    return RequestUserInputTool("")
+
+
+def _make_db_query():
+    from walbert.tools.builtins.shell import DbQueryTool
+    return DbQueryTool("")
+
+
+DEFAULT_TOOLS: Dict[str, Any] = {
+    "shell_run": _make_shell_run(),
+    "shell_script": _make_shell_script(),
+    "python_execute": _make_python_execute(),
+    "peer_send": _make_peer_send(),
+    "task_completed": _make_task_completed(),
+    "respond_to_user": _make_respond_to_user(),
+    "request_user_input": _make_request_user_input(),
+    "db_query": _make_db_query(),
 }
 
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
 
 class ToolRegistry:
     """Manages the collection of available tools, persisted to disk.
 
     Supports:
     - Class-based tools (BaseTool subclasses)
-    - Legacy handler-path tools (function references)
     - Dynamic tool loading from approved pending tools
     - Thread-safe persistence
     """
@@ -148,7 +96,6 @@ class ToolRegistry:
     def __init__(self, registry_path: str = "instance/tools/registry.json"):
         self.registry_path = registry_path
         self._tools: Dict[str, Any] = {}
-        self._handler_paths: Dict[str, str] = {}
         self._load()
 
     def _load(self):
@@ -161,35 +108,37 @@ class ToolRegistry:
             try:
                 with open(self.registry_path, 'r') as f:
                     data = json.load(f)
-                    self._tools = {}
-                    self._handler_paths = {}
-                    for name, tool in DEFAULT_TOOLS.items():
-                        self._tools[name] = tool
-                        if "handler" in tool:
-                            self._handler_paths[name] = tool["handler"]
-                    user_tools = data.get("custom_tools", {})
-                    for name, tool in user_tools.items():
-                        self._tools[name] = tool
-                        if "handler" in tool:
-                            self._handler_paths[name] = tool["handler"]
-                    logger.info(f"Loaded {len(self._tools)} tools from registry")
+                self._tools = {name: type(t)(t.root_dir if hasattr(t, 'root_dir') else "") for name, t in DEFAULT_TOOLS.items()}
+                user_tools = data.get("custom_tools", {})
+                for name, tool in user_tools.items():
+                    self._tools[name] = tool
+                logger.info(f"Loaded {len(self._tools)} tools from registry")
             except Exception as e:
                 logger.error(f"Failed to load tool registry: {e}")
-                self._tools = {name: dict(tool) for name, tool in DEFAULT_TOOLS.items()}
-                self._handler_paths = {name: tool["handler"] for name, tool in DEFAULT_TOOLS.items() if "handler" in tool}
+                self._tools = {name: type(t)(t.root_dir if hasattr(t, 'root_dir') else "") for name, t in DEFAULT_TOOLS.items()}
         else:
-            self._tools = {name: dict(tool) for name, tool in DEFAULT_TOOLS.items()}
-            self._handler_paths = {name: tool["handler"] for name, tool in DEFAULT_TOOLS.items() if "handler" in tool}
+            self._tools = {name: type(t)(t.root_dir if hasattr(t, 'root_dir') else "") for name, t in DEFAULT_TOOLS.items()}
             self._save()
             logger.info(f"Created new tool registry with {len(self._tools)} default tools")
 
     def _save(self):
-        """Persist the registry to disk (user tools only)."""
+        """Persist user-created tools to disk (not default tools)."""
         dir_path = os.path.dirname(self.registry_path)
         if dir_path:
             os.makedirs(dir_path, exist_ok=True)
-        custom = {name: tool for name, tool in self._tools.items()
-                  if name not in DEFAULT_TOOLS or self._tools.get(name) != DEFAULT_TOOLS.get(name)}
+        custom = {}
+        for name, tool in self._tools.items():
+            if name in DEFAULT_TOOLS:
+                continue
+            # Only save dict-based tools (user-created via create_tool)
+            if isinstance(tool, dict):
+                custom[name] = tool
+            elif isinstance(tool, BaseTool):
+                custom[name] = {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.parameters,
+                }
         data = {"custom_tools": custom}
         with open(self.registry_path, 'w') as f:
             json.dump(data, f, indent=2)
@@ -197,8 +146,6 @@ class ToolRegistry:
     def register_class_tool(self, tool_instance: BaseTool):
         """Register a class-based tool (BaseTool subclass instance)."""
         self._tools[tool_instance.name] = tool_instance
-        if tool_instance.name in self._handler_paths:
-            del self._handler_paths[tool_instance.name]
         logger.info(f"Registered class tool: {tool_instance.name}")
 
     def get_tool(self, name: str) -> Optional[Any]:
@@ -239,12 +186,8 @@ class ToolRegistry:
 
         if "instance" in tool_def:
             self._tools[name] = tool_def["instance"]
-            if name in self._handler_paths:
-                del self._handler_paths[name]
         else:
             self._tools[name] = tool_def
-            if "handler" in tool_def:
-                self._handler_paths[name] = tool_def["handler"]
 
         self._save()
         logger.info(f"Registered tool: {name}")
@@ -257,8 +200,6 @@ class ToolRegistry:
             return False
         if name in self._tools:
             del self._tools[name]
-            if name in self._handler_paths:
-                del self._handler_paths[name]
             self._save()
             logger.info(f"Unregistered tool: {name}")
             return True
@@ -378,7 +319,6 @@ class ToolRegistry:
                 with open(pending_file, 'w') as f:
                     json.dump(pending_tools, f, indent=2)
                 self._tools.pop(entry["name"], None)
-                self._handler_paths.pop(entry["name"], None)
                 return {"status": "rejected", "tool_id": tool_id, "tool_name": entry["name"]}
 
         return {"status": "not_found", "tool_id": tool_id}

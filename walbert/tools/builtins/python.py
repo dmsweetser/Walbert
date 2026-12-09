@@ -65,13 +65,3 @@ class ExecutePythonTool(BaseTool):
                 except Exception:
                     pass
 
-
-# ===================================================================
-# Backward-compatible function wrapper
-# ===================================================================
-
-def execute_python(code: str = "", timeout: str = "60", **kwargs) -> str:
-    """Legacy wrapper for ExecutePythonTool."""
-    tool = ExecutePythonTool(kwargs.get("root_dir", ""))
-    result = tool.execute({"code": code, "timeout": timeout})
-    return result.content if result.success else f"Error: {result.error}"

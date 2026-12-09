@@ -436,8 +436,21 @@ class WalbertAgent:
                                 f"tool_result:{tool_name}",
                             )
 
+                        # If request_user_input signaled waiting (summary starts with [WAITING_FOR_INPUT])
+                        if tool_name == "request_user_input" and result.get("success"):
+                            summary = result.get("summary", "")
+                            if summary.startswith("[WAITING_FOR_INPUT] "):
+                                question = summary[len("[WAITING_FOR_INPUT] "):]
+                                print(f"\n{question}")
+                                self.waiting_for_user = True
+                                # Consume this tool's result as the response
+                                final_summary = model_response
+                                break
+
                     # On success: next iteration rebuilds fresh from state.
                     # No assistant response appended to messages.
+                    if self.waiting_for_user:
+                        break
                 else:
                     # No tool calls — just text
                     stripped = model_response.strip()
@@ -614,6 +627,15 @@ class WalbertAgent:
                                 f"tool_error:{tool_name}",
                                 result.get("error", "Unknown error"),
                             )
+
+                        # If request_user_input signaled waiting (summary starts with [WAITING_FOR_INPUT])
+                        if tool_name == "request_user_input" and result.get("success"):
+                            summary = result.get("summary", "")
+                            if summary.startswith("[WAITING_FOR_INPUT] "):
+                                question = summary[len("[WAITING_FOR_INPUT] "):]
+                                print(f"\n{question}")
+                                self.waiting_for_user = True
+                                break
                         # Next iteration: fresh prompt from state, no accumulation
                 else:
                     stripped = model_response.strip()

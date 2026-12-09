@@ -71,14 +71,14 @@ def load_config() -> Config:
         sys.exit(1)
 
 
-def get_nonblocking_input(prompt: str = ">>>>> ") -> str:
+def get_nonblocking_input(prompt: str = ">>> ") -> str:
     """
     Read input from stdin in a non-blocking way, echoing characters as they are typed.
     Supports backspace. Returns the input string when Enter is pressed.
     Falls back to line-based read when no TTY is available (headless/SSH mode).
     """
     print(prompt, end='', flush=True)
-    
+
     # Check if we have a TTY; if not, use simple line read
     if not sys.stdin.isatty():
         try:
@@ -89,45 +89,40 @@ def get_nonblocking_input(prompt: str = ">>>>> ") -> str:
         except KeyboardInterrupt:
             print(f"{chr(10)}Interrupting...")
             raise
-    
+
     # TTY mode: interactive character-by-character read using select
     user_input = []
-    print("Type input and press Enter...") # Provide clearer feedback for interactive mode
-    
+
     while True:
-        # Wait for data on stdin with a short timeout
         ready, _, _ = select.select([sys.stdin], [], [], 0.01)
         if not ready:
             continue
-            
+
         try:
             char = sys.stdin.read(1)
         except Exception:
-            # Handle potential read errors
             break
 
         if not char:
             continue
-            
-        if char == '\n':  # Enter key
+
+        if char == '\n':
             break
         elif char == '\x03':  # Ctrl+C
             raise KeyboardInterrupt
         elif char in ('\x7f', '\x08'):  # Backspace
             if user_input:
                 user_input.pop()
-                # Print backspace sequence and space to erase character
                 print('\b \b', end='', flush=True)
             continue
         else:
             user_input.append(char)
-            print(char, end='', flush=True)  # Echo the character
-            
+            print(char, end='', flush=True)
+
     return ''.join(user_input)
 
 
 def print_welcome_message(agent):
-    # Print welcome message and ASCII art
     print(r"""
  ___            ___
 \   \          /   \
@@ -141,18 +136,28 @@ def print_welcome_message(agent):
     /o)  (o/\ \_
     \_____/ /
       \____/
-              """)
-
-    print("Welcome to Walbert! The local-first AI agent.")
-    print("Available commands:")
-    print("- exit/quit: Exit the program")
-    print("- python|bash|peer|log|tools on/off: Toggle various features")
-    print("- show self_awareness|user_awareness|user_directive|peer_awareness|schema: View persisted state")
-    print("- list tools: List all available tools")
-    print("- help: Show these options again")
-    print("- Any other input will be treated as a request to Walbert")
-    print(f"{chr(10)}Status: Peer={'ON' if agent.config.peer_communication_enabled else 'OFF'}, Tools={'ON' if agent.tools_enabled else 'OFF'}, Waiting_For_User={'YES' if agent.waiting_for_user else 'NO'}")
-    print("")
+""")
+    print("Welcome to Walbert — the local-first AI agent.")
+    print("Type a request and press Enter. Walbert will use tools to act on it.")
+    print()
+    print("Commands:")
+    print("  exit / quit          — Leave Walbert")
+    print("  help                 — Show this message")
+    print("  tools on / off       — Enable or disable tool calls")
+    print("  peer on / off        — Enable or disable peer networking")
+    print("  log on / off         — Show raw tool execution output")
+    print("  list tools           — Show all available tools")
+    print("  show schema          — Show the database schema")
+    print("  show user_awareness  — Show user awareness")
+    print("  show user_directive  — Show user directive")
+    print("  show immediate_task  — Show immediate task")
+    print("  show ultimate_task   — Show ultimate task")
+    print("  show impediment      — Show impediments")
+    print("  show self_awareness  — Show self-awareness")
+    print()
+    status = f"Peer: {'ON' if agent.config.peer_communication_enabled else 'OFF'} | Tools: {'ON' if agent.tools_enabled else 'OFF'} | Mode: {'autonomous' if not agent.waiting_for_user else 'waiting'}"
+    print(status)
+    print()
 
 
 def _paged_output(text):
@@ -190,77 +195,83 @@ def _paged_output(text):
 
 def handle_commands(agent, user_input, input_queue, interrupt_event):
     """Handle special commands. Returns True if command was handled, False otherwise."""
-    cmd = user_input.lower()
-    if cmd in ['exit', 'quit']:
+    cmd = user_input.strip().lower().replace('  ', ' ')
+    if cmd in ('exit', 'quit', 'exit ', 'quit '):
         input_queue.put(("exit",))
         return True
     elif cmd == 'help':
         print_welcome_message(agent)
         return True
-    elif cmd == 'peer on':
+    elif cmd in ('tools on', 'tools: on'):
+        agent.tools_enabled = True
+        print(f"{chr(10)}Tool calls enabled.")
+        return True
+    elif cmd in ('tools off', 'tools: off'):
+        agent.tools_enabled = False
+        print(f"{chr(10)}Tool calls disabled.")
+        return True
+    elif cmd in ('peer on', 'peer: on'):
         agent.enable_peer_communication()
         return True
-    elif cmd == 'peer off':
+    elif cmd in ('peer off', 'peer: off'):
         agent.disable_peer_communication()
         return True
-    elif cmd == 'log on':
+    elif cmd in ('log on', 'log: on'):
         agent.print_raw = True
         print(f"{chr(10)}Raw log output enabled. All block executions will be printed.")
         return True
-    elif cmd == 'log off':
+    elif cmd in ('log off', 'log: off'):
         agent.print_raw = False
         print(f"{chr(10)}Raw log output disabled. Only console responses will be shown.")
         return True
-    elif cmd == 'tools on':
-        agent.tools_enabled = True
-        print(f"{chr(10)}Tool calling enabled.")
-        return True
-    elif cmd == 'tools off':
-        agent.tools_enabled = False
-        print(f"{chr(10)}Tool calling disabled.")
-        return True
-    elif cmd == 'show user_awareness':
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- AWARENESS ---\n{agent.state._user_awareness}\n--- END ---")
-        else:
-            print(f"{chr(10)}No awareness data available yet.")
-        return True
-    elif cmd == 'show immediate_task':
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- IMMEDIATE_TASK ---\n{agent.state._immediate_task}\n--- END ---")
-        else:
-            print(f"{chr(10)}No immediate task data available yet.")
-        return True
-    elif cmd == 'show impediment':
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- IMPEDIMENT ---\n{agent.state._impediment}\n--- END ---")
-        else:
-            print(f"{chr(10)}No impediment data available yet.")
-        return True
-    elif cmd == 'show user_directive':
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- USER DIRECTIVE ---\n{agent.state._user_directive}\n--- END ---")
-        else:
-            print(f"{chr(10)}No user directive data available yet.")
-        return True
-    elif cmd == 'show ultimate_task':
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- ULTIMATE_TASK ---\n{agent.state._ultimate_task}\n--- END ---")
-        else:
-            print(f"{chr(10)}No ultimate task data available yet.")
-        return True
-    elif cmd == 'show schema':
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- DB SCHEMA ---\n{agent.state.db_schema}\n--- END ---")
-        else:
-            print(f"{chr(10)}No schema data available yet.")
-        return True
-    elif cmd == 'list tools':
+    elif cmd in ('list tools', 'list: tools'):
         if hasattr(agent, 'tools') and agent.tools:
             tools_text = agent.tools.to_prompt_format()
             _paged_output(tools_text)
         else:
             print(f"{chr(10)}Tools not initialized.")
+        return True
+    elif cmd in ('show schema', 'show: schema'):
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- DB SCHEMA ---\n{agent.state.db_schema}\n--- END ---")
+        else:
+            print(f"{chr(10)}No schema data available yet.")
+        return True
+    elif cmd in ('show user_awareness', 'show: user_awareness'):
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- AWARENESS ---\n{agent.state._user_awareness}\n--- END ---")
+        else:
+            print(f"{chr(10)}No awareness data available yet.")
+        return True
+    elif cmd in ('show immediate_task', 'show: immediate_task'):
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- IMMEDIATE_TASK ---\n{agent.state._immediate_task}\n--- END ---")
+        else:
+            print(f"{chr(10)}No immediate task data available yet.")
+        return True
+    elif cmd in ('show impediment', 'show: impediment'):
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- IMPEDIMENT ---\n{agent.state._impediment}\n--- END ---")
+        else:
+            print(f"{chr(10)}No impediment data available yet.")
+        return True
+    elif cmd in ('show user_directive', 'show: user_directive'):
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- USER DIRECTIVE ---\n{agent.state._user_directive}\n--- END ---")
+        else:
+            print(f"{chr(10)}No user directive data available yet.")
+        return True
+    elif cmd in ('show ultimate_task', 'show: ultimate_task'):
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- ULTIMATE_TASK ---\n{agent.state._ultimate_task}\n--- END ---")
+        else:
+            print(f"{chr(10)}No ultimate task data available yet.")
+        return True
+    elif cmd in ('show self_awareness', 'show: self_awareness'):
+        if hasattr(agent, 'state') and agent.state:
+            _paged_output(f"--- SELF_AWARENESS ---\n{agent.state._self_awareness}\n--- END ---")
+        else:
+            print(f"{chr(10)}No self-awareness data available yet.")
         return True
     return False
 
@@ -344,8 +355,9 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
         while True:
             try:
                 # Non-blocking check for user input
-                # First, check for file-based input (headless mode)
                 user_input = None
+
+                # 1. Check for file-based input (headless mode)
                 if os.path.exists('input.txt'):
                     try:
                         with open('input.txt', 'r', encoding='utf-8') as f:
@@ -354,6 +366,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     except Exception:
                         pass
 
+                # 2. Check for messages from the input queue
                 items = None
                 msg_type = None
                 msg = None
@@ -374,7 +387,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
 
                 if msg_type == "user_input":
                     if msg == last_user_input:
-                        print(f"\n\n\n>>>>> ", end="", flush=True)
+                        print(f"\n\n\n>>> ", end="", flush=True)
                         continue
                     last_user_input = msg  # type: ignore[assignment]
                     agent._log_block_received("user_input", msg)
@@ -382,29 +395,66 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     response = agent._generate_response(msg, interrupt_event)
                     if response:
                         print(f"\n{response}")
-                    print(f"\n\n\n>>>>> ", end="", flush=True)
+                    print(f"\n\n\n>>> ", end="", flush=True)
                     continue
 
+                # 3. If waiting for user, block until input arrives (queue or stdin)
                 if agent.waiting_for_user:
-                    # Block until user input arrives
-                    msg_type, msg = input_queue.get()
-                    agent.waiting_for_user = False
-                    if msg_type == "exit":
-                        agent.end_conversation()
-                        return
-                    if msg_type == "user_input":
-                        if msg == last_user_input:
-                            print(f"\n\n\n>>>>> ", end="", flush=True)
+                    # If we got a queue message, process it
+                    if items is not None:
+                        msg_type, msg = items
+                        agent.waiting_for_user = False
+                        if msg_type == "exit":
+                            agent.end_conversation()
+                            return
+                        if msg_type == "user_input":
+                            if msg == last_user_input:
+                                print(f"\n\n\n>>> ", end="", flush=True)
+                                agent.waiting_for_user = False
+                                continue
+                            last_user_input = msg
+                            agent.state.append_block("user_input", msg)
+                            response = agent._generate_response(msg, interrupt_event)
+                            if response:
+                                print(f"\n{response}")
+                            print(f"\n\n\n>>> ", end="", flush=True)
+                    elif sys.stdin.isatty():
+                        # TTY mode: read interactively from stdin
+                        try:
+                            raw = get_nonblocking_input(">>> ")
+                        except KeyboardInterrupt:
+                            print("\nGoodbye!")
+                            agent.end_conversation()
+                            return
+                        if raw.strip():
                             agent.waiting_for_user = False
-                            continue
-                        last_user_input = msg
-                        agent.state.append_block("user_input", msg)
-                        response = agent._generate_response(msg, interrupt_event)
-                        if response:
-                            print(f"\n{response}")
-                        print(f"\n\n\n>>>>> ", end="", flush=True)
+                            last_user_input = raw.strip()
+                            agent.state.append_block("user_input", raw.strip())
+                            response = agent._generate_response(raw.strip(), interrupt_event)
+                            if response:
+                                print(f"\n{response}")
+                            print(f"\n\n\n>>> ", end="", flush=True)
+                    else:
+                        # Non-TTY: block on queue
+                        msg_type, msg = input_queue.get()
+                        agent.waiting_for_user = False
+                        if msg_type == "exit":
+                            agent.end_conversation()
+                            return
+                        if msg_type == "user_input":
+                            if msg == last_user_input:
+                                print(f"\n\n\n>>> ", end="", flush=True)
+                                agent.waiting_for_user = False
+                                continue
+                            last_user_input = msg
+                            agent.state.append_block("user_input", msg)
+                            response = agent._generate_response(msg, interrupt_event)
+                            if response:
+                                print(f"\n{response}")
+                            print(f"\n\n\n>>> ", end="", flush=True)
+
                 else:
-                    # Autonomous mode
+                    # Autonomous mode — non-blocking poll
                     if agent.comms is not None:
                         pending_msgs = agent.comms.get_pending_messages()
                         for msg in pending_msgs:
