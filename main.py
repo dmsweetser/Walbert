@@ -391,15 +391,16 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
 
                 if msg_type == "user_input":
                     if msg == last_user_input:
-                        print(f"\n\n\n>>> ", end="", flush=True)
+                        print(f"\n\n>>> ", end="", flush=True)
                         continue
                     last_user_input = msg  # type: ignore[assignment]
                     agent._log_block_received("user_input", msg)
                     agent.state.append_block("user_input", msg)
                     response = agent._generate_response(msg, interrupt_event)
+                    print()  # ensure clean line break
                     if response:
-                        print(f"\n{response}")
-                    print(f"\n\n\n>>> ", end="", flush=True)
+                        print(response)
+                    print(f"\n>>> ", end="", flush=True)
                     continue
 
                 # 3. If waiting for user, block until input arrives (queue or stdin)
@@ -413,15 +414,16 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             return
                         if msg_type == "user_input":
                             if msg == last_user_input:
-                                print(f"\n\n\n>>> ", end="", flush=True)
+                                print(f"\n>>> ", end="", flush=True)
                                 agent.waiting_for_user = False
                                 continue
                             last_user_input = msg
                             agent.state.append_block("user_input", msg)
                             response = agent._generate_response(msg, interrupt_event)
+                            print()
                             if response:
-                                print(f"\n{response}")
-                            print(f"\n\n\n>>> ", end="", flush=True)
+                                print(response)
+                            print(f"\n>>> ", end="", flush=True)
                     elif sys.stdin.isatty():
                         # TTY mode: read interactively from stdin
                         try:
@@ -435,9 +437,10 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             last_user_input = raw.strip()
                             agent.state.append_block("user_input", raw.strip())
                             response = agent._generate_response(raw.strip(), interrupt_event)
+                            print()
                             if response:
-                                print(f"\n{response}")
-                            print(f"\n\n\n>>> ", end="", flush=True)
+                                print(response)
+                            print(f"\n>>> ", end="", flush=True)
                     else:
                         # Non-TTY: block on queue
                         msg_type, msg = input_queue.get()
@@ -447,15 +450,16 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             return
                         if msg_type == "user_input":
                             if msg == last_user_input:
-                                print(f"\n\n\n>>> ", end="", flush=True)
+                                print(f"\n>>> ", end="", flush=True)
                                 agent.waiting_for_user = False
                                 continue
                             last_user_input = msg
                             agent.state.append_block("user_input", msg)
                             response = agent._generate_response(msg, interrupt_event)
+                            print()
                             if response:
-                                print(f"\n{response}")
-                            print(f"\n\n\n>>> ", end="", flush=True)
+                                print(response)
+                            print(f"\n>>> ", end="", flush=True)
 
                 else:
                     # Autonomous mode — non-blocking poll
@@ -478,47 +482,46 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             last_user_input, interrupt_event
                         )
                         time.sleep(agent.AUTONOMOUS_LOOP_DELAY)
-                        # Show prompt after autonomous cycle returns
-                        if sys.stdin.isatty():
-                            print(">>> ", end="", flush=True)
-                    else:
-                        # Idle — no user input yet, poll stdin
-                        if sys.stdin.isatty():
-                            if select.select([sys.stdin], [], [], 0.5)[0]:
-                                try:
-                                    raw = get_nonblocking_input("")
-                                except KeyboardInterrupt:
-                                    print("\nGoodbye!")
-                                    agent.end_conversation()
-                                    return
-                                if raw.strip():
-                                    last_user_input = raw.strip()
-                                    agent._log_block_received("user_input", raw.strip())
-                                    agent.state.append_block("user_input", raw.strip())
-                                    response = agent._generate_response(raw.strip(), interrupt_event)
-                                    if response:
-                                        print(f"\n{response}")
-                                    print(f"\n\n\n>>> ", end="", flush=True)
-                        else:
-                            # Non-TTY: block on queue
+
+                    # Idle — no user input yet, poll stdin
+                    if sys.stdin.isatty():
+                        if select.select([sys.stdin], [], [], 0.5)[0]:
                             try:
-                                items = input_queue.get(timeout=1)
-                                msg_type = items[0]
-                                msg = items[1] if len(items) > 1 else None
-                                if msg_type == "exit":
-                                    agent.end_conversation()
-                                    return
-                                if msg_type == "user_input" and msg:
-                                    last_user_input = msg
-                                    agent._log_block_received("user_input", msg)
-                                    agent.state.append_block("user_input", msg)
-                                    response = agent._generate_response(msg, interrupt_event)
-                                    if response:
-                                        print(f"\n{response}")
-                                    print(f"\n\n\n>>> ", end="", flush=True)
-                            except queue.Empty:
-                                pass
-                        time.sleep(0.1)
+                                raw = get_nonblocking_input("")
+                            except KeyboardInterrupt:
+                                print("\nGoodbye!")
+                                agent.end_conversation()
+                                return
+                            if raw.strip():
+                                last_user_input = raw.strip()
+                                agent._log_block_received("user_input", raw.strip())
+                                agent.state.append_block("user_input", raw.strip())
+                                response = agent._generate_response(raw.strip(), interrupt_event)
+                                print()
+                                if response:
+                                    print(response)
+                                print(f"\n>>> ", end="", flush=True)
+                    else:
+                        # Non-TTY: block on queue
+                        try:
+                            items = input_queue.get(timeout=1)
+                            msg_type = items[0]
+                            msg = items[1] if len(items) > 1 else None
+                            if msg_type == "exit":
+                                agent.end_conversation()
+                                return
+                            if msg_type == "user_input" and msg:
+                                last_user_input = msg
+                                agent._log_block_received("user_input", msg)
+                                agent.state.append_block("user_input", msg)
+                                response = agent._generate_response(msg, interrupt_event)
+                                print()
+                                if response:
+                                    print(response)
+                                print(f"\n>>> ", end="", flush=True)
+                        except queue.Empty:
+                            pass
+                    time.sleep(0.1)
 
             except KeyboardInterrupt:
                 print(f"\nGoodbye!")
