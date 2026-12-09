@@ -6,7 +6,7 @@ Provides crash-safe status file writes.
 import json
 import os
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger("walbert.status_file")
 
@@ -51,8 +51,8 @@ def init_status_file(output_dir: str, job_id: str = "") -> None:
 def update_status(
     output_dir: str,
     status: str = "running",
-    step: int | None = None,
-    extra: Dict[str, Any] | None = None,
+    step: Optional[int] = None,
+    extra: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Update the status file with new values."""
     current = _read_status_file(output_dir)
