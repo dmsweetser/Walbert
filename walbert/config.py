@@ -20,7 +20,7 @@ class Config:
     bash_execution_timeout: int = 60
     autonomous_operation_timeout: int = 600
     conversation_log_dir: str = "instance/conversations"
-    walbert_port: int = 8081
+    walbert_port: int = 8091
     udp_port: int = 9999
     be_presbyterian: bool = True
     peer_communication_enabled: bool = False

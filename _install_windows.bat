@@ -95,7 +95,7 @@ config = {
     'log_level': 'INFO',
     'python_execution_timeout': 60, 'bash_execution_timeout': 60,
     'autonomous_operation_timeout': 120,
-    'walbert_port': 8081, 'udp_port': 9999,
+    'walbert_port': 8091, 'udp_port': 9999,
     'be_presbyterian': True, 'peer_communication_enabled': False,
     'user_input_timeout': 60,
     'database_path': 'instance/walbert.db',

@@ -46,7 +46,7 @@ def load_config() -> Config:
                 python_execution_timeout=config_data.get('python_execution_timeout', 60),
                 bash_execution_timeout=config_data.get('bash_execution_timeout', 60),
                 autonomous_operation_timeout=config_data.get('autonomous_operation_timeout', 600),
-                walbert_port=config_data.get('walbert_port', 8081),
+                walbert_port=config_data.get('walbert_port', 8091),
                 udp_port=config_data.get('udp_port', 9999),
                 be_presbyterian=bool(config_data.get('be_presbyterian', True)),
                 peer_communication_enabled=bool(config_data.get('peer_communication_enabled', False)),
