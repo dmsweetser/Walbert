@@ -396,7 +396,7 @@ class WalbertAgent:
                             json.dumps({"params": params}, indent=2),
                         )
                         result = self.tool_executor.execute(tool_name, params)
-                        result_text = result.get("result", "")
+                        result_text = result.get("content", "")
                         self._log_block_emitted(
                             f"tool_result:{tool_name}", json.dumps(result, indent=2)
                         )
@@ -607,7 +607,7 @@ class WalbertAgent:
                             f"Autonomous tool: {tool_name} with params: {list(params.keys())}"
                         )
                         result = self.tool_executor.execute(tool_name, params)
-                        result_text = result.get("result", "")
+                        result_text = result.get("content", "")
                         if result.get("success"):
                             self.state.append_block(
                                 f"tool:{tool_name}", result_text
@@ -679,7 +679,7 @@ class WalbertAgent:
             )
 
             result = self.tool_executor.execute(tool_name, params)
-            result_text = result.get("result", "")
+            result_text = result.get("content", "")
             self._log_block_emitted(
                 f"tool_result:{tool_name}", json.dumps(result, indent=2)
             )

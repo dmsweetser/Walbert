@@ -106,7 +106,7 @@ def get_nonblocking_input(prompt: str = ">>> ") -> str:
         if not char:
             continue
 
-        if char == '\n':
+        if char in ('\n', '\r'):
             break
         elif char == '\x03':  # Ctrl+C
             raise KeyboardInterrupt
@@ -501,6 +501,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                 if response:
                                     print(response)
                                 print(f"\n>>> ", end="", flush=True)
+                                continue
                     else:
                         # Non-TTY: block on queue
                         try:
@@ -519,6 +520,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                 if response:
                                     print(response)
                                 print(f"\n>>> ", end="", flush=True)
+                                continue
                         except queue.Empty:
                             pass
                     time.sleep(0.1)
