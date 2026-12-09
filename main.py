@@ -1,9 +1,11 @@
 """
 Walbert - Local AI Agent
-Main entry point for the Walbert AI agent system (headless-aware)
+Main entry point for the Walbert AI agent system.
+
+User input model: the console prints ">>> ", reads a line from stdin,
+writes it to input.txt, and Walbert's loop picks it up from there.
 """
 
-import select
 import sys
 import os
 import logging
@@ -71,64 +73,13 @@ def load_config() -> Config:
         sys.exit(1)
 
 
-def get_nonblocking_input(prompt: str = ">>> ") -> str:
-    """
-    Read input from stdin in a non-blocking way, echoing characters as they are typed.
-    Supports backspace. Returns the input string when Enter is pressed.
-    Falls back to line-based read when no TTY is available (headless/SSH mode).
-    """
-    print(prompt, end='', flush=True)
-
-    # Check if we have a TTY; if not, use simple line read
-    if not sys.stdin.isatty():
-        try:
-            line = sys.stdin.readline()
-            if not line:
-                return ''
-            return line.rstrip('\n\r')
-        except KeyboardInterrupt:
-            print(f"{chr(10)}Interrupting...")
-            raise
-
-    # TTY mode: interactive character-by-character read using select
-    user_input = []
-
-    while True:
-        ready, _, _ = select.select([sys.stdin], [], [], 0.01)
-        if not ready:
-            continue
-
-        try:
-            char = sys.stdin.read(1)
-        except Exception:
-            break
-
-        if not char:
-            continue
-
-        if char in ('\n', '\r'):
-            break
-        elif char == '\x03':  # Ctrl+C
-            raise KeyboardInterrupt
-        elif char in ('\x7f', '\x08'):  # Backspace
-            if user_input:
-                user_input.pop()
-                print('\b \b', end='', flush=True)
-            continue
-        else:
-            user_input.append(char)
-            print(char, end='', flush=True)
-
-    return ''.join(user_input)
-
-
 def print_welcome_message(agent):
     print(r"""
  ___            ___
 \   \          /   \
 \___ \        /   __/
  \   \      /    __/
- \___\______/   __/
+ \___\______/  __/
      \_       _/
        | @ @  \_
        |
@@ -146,51 +97,10 @@ def print_welcome_message(agent):
     print("  tools on / off       — Enable or disable tool calls")
     print("  peer on / off        — Enable or disable peer networking")
     print("  log on / off         — Show raw tool execution output")
-    print("  list tools           — Show all available tools")
-    print("  show schema          — Show the database schema")
-    print("  show user_awareness  — Show user awareness")
-    print("  show user_directive  — Show user directive")
-    print("  show immediate_task  — Show immediate task")
-    print("  show ultimate_task   — Show ultimate task")
-    print("  show impediment      — Show impediments")
-    print("  show self_awareness  — Show self-awareness")
     print()
     status = f"Peer: {'ON' if agent.config.peer_communication_enabled else 'OFF'} | Tools: {'ON' if agent.tools_enabled else 'OFF'} | Mode: {'autonomous' if not agent.waiting_for_user else 'waiting'}"
     print(status)
     print()
-
-
-def _paged_output(text):
-    lines = text.split('\n')
-    idx = 0
-    print(f"{chr(10)}--- PAGED OUTPUT (n=next, p=prev, q=exit) ---")
-    while idx < len(lines):
-        chunk = lines[idx:idx+10]
-        for line in chunk:
-            print("*** " + line)
-        idx += 10
-        if idx >= len(lines):
-            print("--- END OF OUTPUT ---")
-            break
-        print(f"{chr(10)}[Press n for next, p for prev, q to exit] ", end='', flush=True)
-        # Skip interactive paging in headless mode; just continue
-        if not sys.stdin.isatty():
-            continue
-        try:
-            import readchar
-            cmd = readchar.readchar()
-            if cmd == 'n':
-                continue
-            elif cmd == 'p':
-                idx -= 10
-                if idx < 0:
-                    idx = 0
-                continue
-            elif cmd == 'q':
-                break
-        except KeyboardInterrupt:
-            break
-    print(f"{chr(10)}")
 
 
 def handle_commands(agent, user_input, input_queue, interrupt_event):
@@ -224,121 +134,14 @@ def handle_commands(agent, user_input, input_queue, interrupt_event):
         agent.print_raw = False
         print(f"{chr(10)}Raw log output disabled. Only console responses will be shown.")
         return True
-    elif cmd in ('list tools', 'list: tools'):
-        if hasattr(agent, 'tools') and agent.tools:
-            tools_text = agent.tools.to_prompt_format()
-            _paged_output(tools_text)
-        else:
-            print(f"{chr(10)}Tools not initialized.")
-        return True
-    elif cmd in ('show schema', 'show: schema'):
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- DB SCHEMA ---\n{agent.state.db_schema}\n--- END ---")
-        else:
-            print(f"{chr(10)}No schema data available yet.")
-        return True
-    elif cmd in ('show user_awareness', 'show: user_awareness'):
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- AWARENESS ---\n{agent.state._user_awareness}\n--- END ---")
-        else:
-            print(f"{chr(10)}No awareness data available yet.")
-        return True
-    elif cmd in ('show immediate_task', 'show: immediate_task'):
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- IMMEDIATE_TASK ---\n{agent.state._immediate_task}\n--- END ---")
-        else:
-            print(f"{chr(10)}No immediate task data available yet.")
-        return True
-    elif cmd in ('show impediment', 'show: impediment'):
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- IMPEDIMENT ---\n{agent.state._impediment}\n--- END ---")
-        else:
-            print(f"{chr(10)}No impediment data available yet.")
-        return True
-    elif cmd in ('show user_directive', 'show: user_directive'):
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- USER DIRECTIVE ---\n{agent.state._user_directive}\n--- END ---")
-        else:
-            print(f"{chr(10)}No user directive data available yet.")
-        return True
-    elif cmd in ('show ultimate_task', 'show: ultimate_task'):
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- ULTIMATE_TASK ---\n{agent.state._ultimate_task}\n--- END ---")
-        else:
-            print(f"{chr(10)}No ultimate task data available yet.")
-        return True
-    elif cmd in ('show self_awareness', 'show: self_awareness'):
-        if hasattr(agent, 'state') and agent.state:
-            _paged_output(f"--- SELF_AWARENESS ---\n{agent.state._self_awareness}\n--- END ---")
-        else:
-            print(f"{chr(10)}No self-awareness data available yet.")
-        return True
     return False
-
-
-def run_main_loop(agent, input_queue, interrupt_event):
-    """Shared main loop logic for both headless and non-headless modes."""
-    try:
-        while True:
-            user_input = None
-            # First, check for file-based input (headless/audio mode)
-            if os.path.exists('input.txt'):
-                try:
-                    with open('input.txt', 'r', encoding='utf-8') as f:
-                        user_input = f.read().strip()
-                    os.remove('input.txt')
-                except Exception:
-                    pass
-            # Only check stdin if we don't have file input yet
-            if user_input is None and not sys.stdin.isatty():
-                # Non-TTY: use blocking readline (handles EOF cleanly)
-                try:
-                    line = sys.stdin.readline()
-                    if line:
-                        user_input = line.rstrip('\n\r')
-                except KeyboardInterrupt:
-                    print(f"{chr(10)}Interrupting...")
-                    raise
-            elif user_input is None:
-                # TTY mode: use select + readchar
-                if select.select([sys.stdin], [], [], 0.1)[0]:
-                    user_input = get_nonblocking_input()
-
-            if user_input is None:
-                # No input from any source, continue waiting
-                continue
-
-            if handle_commands(agent, user_input, input_queue, interrupt_event):
-                continue
-
-            # Process user input through the agent
-            print(f"{chr(10)}Walbert has received your request.")
-            print("Press ENTER to interrupt Walbert at any time.")
-            try:
-                response = agent._generate_response(user_input, interrupt_event)
-                if response:
-                    print(f"{chr(10)}{response}")
-            except Exception as e:
-                logger.error(f"Error processing user input: {e}", exc_info=True)
-                print(f"{chr(10)}[Error: {e}]")
-    except KeyboardInterrupt:
-        print(f"{chr(10)}Goodbye!")
-        input_queue.put(("exit",))
-    except Exception as e:
-        logger.error(f"Error in main loop: {e}", exc_info=True)
-    finally:
-        agent.end_conversation()
 
 
 def run_autonomous_loop(agent, input_queue, interrupt_event):
     """Run the main autonomous loop with user input support.
 
-    This is the primary entry point for autonomous operation:
-    1. Starts llama-server in background
-    2. Enters a loop that alternates between:
-       - Processing user input (commands, messages, live instructions)
-       - Running autonomous cycles (_generate_autonomous)
-    3. Handles KeyboardInterrupt for clean shutdown
+    User input model: the console prints ">>> ", reads a line from stdin,
+    writes it to input.txt, and the loop picks it up from there.
     """
     try:
         # Start the conversation (starts llama-server, initializes DB, tools, etc.)
@@ -350,18 +153,12 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
 
         print_welcome_message(agent)
 
-        # Show initial prompt immediately
-        if sys.stdin.isatty():
-            print(">>> ", end="", flush=True)
-
         last_user_input = None
 
         while True:
             try:
-                # Non-blocking check for user input
+                # --- Read user input from input.txt (written by the console below) ---
                 user_input = None
-
-                # 1. Check for file-based input (headless mode)
                 if os.path.exists('input.txt'):
                     try:
                         with open('input.txt', 'r', encoding='utf-8') as f:
@@ -370,7 +167,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     except Exception:
                         pass
 
-                # 2. Check for messages from the input queue
+                # --- Check for messages from the input queue ---
                 items = None
                 msg_type = None
                 msg = None
@@ -391,21 +188,20 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
 
                 if msg_type == "user_input":
                     if msg == last_user_input:
-                        print(f"\n\n>>> ", end="", flush=True)
+                        print(f"\n>>> ", end="", flush=True)
                         continue
-                    last_user_input = msg  # type: ignore[assignment]
+                    last_user_input = msg
                     agent._log_block_received("user_input", msg)
                     agent.state.append_block("user_input", msg)
                     response = agent._generate_response(msg, interrupt_event)
-                    print()  # ensure clean line break
+                    print()
                     if response:
                         print(response)
                     print(f"\n>>> ", end="", flush=True)
                     continue
 
-                # 3. If waiting for user, block until input arrives (queue or stdin)
+                # --- If waiting for user, block until input arrives (queue) ---
                 if agent.waiting_for_user:
-                    # If we got a queue message, process it
                     if items is not None:
                         msg_type, msg = items
                         agent.waiting_for_user = False
@@ -420,23 +216,6 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             last_user_input = msg
                             agent.state.append_block("user_input", msg)
                             response = agent._generate_response(msg, interrupt_event)
-                            print()
-                            if response:
-                                print(response)
-                            print(f"\n>>> ", end="", flush=True)
-                    elif sys.stdin.isatty():
-                        # TTY mode: read interactively from stdin
-                        try:
-                            raw = get_nonblocking_input("")
-                        except KeyboardInterrupt:
-                            print("\nGoodbye!")
-                            agent.end_conversation()
-                            return
-                        if raw.strip():
-                            agent.waiting_for_user = False
-                            last_user_input = raw.strip()
-                            agent.state.append_block("user_input", raw.strip())
-                            response = agent._generate_response(raw.strip(), interrupt_event)
                             print()
                             if response:
                                 print(response)
@@ -462,7 +241,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             print(f"\n>>> ", end="", flush=True)
 
                 else:
-                    # Autonomous mode — non-blocking poll
+                    # --- Autonomous mode ---
                     if agent.comms is not None:
                         pending_msgs = agent.comms.get_pending_messages()
                         for msg in pending_msgs:
@@ -483,46 +262,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                         )
                         time.sleep(agent.AUTONOMOUS_LOOP_DELAY)
 
-                    # Idle — no user input yet, poll stdin
-                    if sys.stdin.isatty():
-                        if select.select([sys.stdin], [], [], 0.5)[0]:
-                            try:
-                                raw = get_nonblocking_input("")
-                            except KeyboardInterrupt:
-                                print("\nGoodbye!")
-                                agent.end_conversation()
-                                return
-                            if raw.strip():
-                                last_user_input = raw.strip()
-                                agent._log_block_received("user_input", raw.strip())
-                                agent.state.append_block("user_input", raw.strip())
-                                response = agent._generate_response(raw.strip(), interrupt_event)
-                                print()
-                                if response:
-                                    print(response)
-                                print(f"\n>>> ", end="", flush=True)
-                                continue
-                    else:
-                        # Non-TTY: block on queue
-                        try:
-                            items = input_queue.get(timeout=1)
-                            msg_type = items[0]
-                            msg = items[1] if len(items) > 1 else None
-                            if msg_type == "exit":
-                                agent.end_conversation()
-                                return
-                            if msg_type == "user_input" and msg:
-                                last_user_input = msg
-                                agent._log_block_received("user_input", msg)
-                                agent.state.append_block("user_input", msg)
-                                response = agent._generate_response(msg, interrupt_event)
-                                print()
-                                if response:
-                                    print(response)
-                                print(f"\n>>> ", end="", flush=True)
-                                continue
-                        except queue.Empty:
-                            pass
+                    # Brief pause before next poll
                     time.sleep(0.1)
 
             except KeyboardInterrupt:
@@ -554,7 +294,11 @@ Error: {str(e)}
 
 
 def main():
-    """Main entry point"""
+    """Main entry point.
+
+    Console loop: prints ">>> ", reads a line from stdin, writes it to
+    input.txt. Walbert's autonomous loop picks it up from there.
+    """
     # Initialize logging
     os.makedirs('instance', exist_ok=True)
     logging.basicConfig(
@@ -576,8 +320,37 @@ def main():
     # Create agent
     agent = WalbertAgent(config, input_queue=input_queue)
 
-    # Run the autonomous loop (starts llama-server, handles user input + autonomous operation)
-    run_autonomous_loop(agent, input_queue, interrupt_event)
+    # Start the autonomous loop in a background thread
+    agent_thread = threading.Thread(
+        target=run_autonomous_loop,
+        args=(agent, input_queue, interrupt_event),
+        daemon=True,
+    )
+    agent_thread.start()
+
+    # Console input loop: read lines from stdin, write to input.txt
+    print(">>> ", end="", flush=True)
+    try:
+        while True:
+            line = sys.stdin.readline()
+            if not line:
+                # EOF
+                break
+            line = line.rstrip('\n\r')
+            if line.strip():
+                # Write to input.txt for Walbert to pick up
+                with open('input.txt', 'w', encoding='utf-8') as f:
+                    f.write(line)
+            else:
+                # Empty line — send empty input to Walbert
+                with open('input.txt', 'w', encoding='utf-8') as f:
+                    f.write('')
+            print(">>> ", end="", flush=True)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        input_queue.put(("exit",))
+        agent_thread.join(timeout=10)
 
 
 if __name__ == "__main__":
