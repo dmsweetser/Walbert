@@ -1,22 +1,22 @@
-"""LLM Client - OpenAI-compatible endpoint with retry, jitter, and context trimming.
+"""LLM Client - thin wrapper around the local llama-server.
 
-Adopted from AI-Builder engine best practices.
-Provides robust LLM calls with exponential backoff, jitter, audit logging,
-and token-aware context trimming to stay within the model's context window.
+Calls the OpenAI-compatible endpoint at http://127.0.0.1:8090/v1/chat/completions
+with retry, jitter, context trimming, and per-step audit logging.
 """
 
 import json
 import os
-import re
 import time
 import random
 import urllib.request
-import urllib.error
 import ssl
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("walbert.llm_client")
+
+ENDPOINT = "http://127.0.0.1:8090/v1/chat/completions"
+DEFAULT_MODEL = "default"
 
 
 def estimate_tokens(text: str) -> int:
@@ -74,14 +74,13 @@ def _write_audit_file(path: str, data: Dict[str, Any]) -> None:
 
 
 class LLMClient:
-    """Interface for calling the LLM (OpenAI-compatible endpoint).
+    """Thin wrapper around the local llama-server.
 
-    Features (from AI-Builder):
+    Features:
     - Exponential backoff with jitter on failure
     - Token-aware context trimming
     - Per-step audit logging (request + response)
-    - Hard timeout per call
-    - Streaming support
+    - Streaming support (SSE)
     """
 
     MAX_RETRIES = 3
@@ -140,44 +139,7 @@ class LLMClient:
         system_prompt: str,
         step: int,
     ) -> Dict[str, Any]:
-        """Call the configured endpoint (Ollama, LM Studio, vLLM, etc.)."""
-        from walbert.config import Config
-
-        # Read config values at call time (not import time)
-        try:
-            import walbert.config as _cfg
-            endpoint_url = getattr(_cfg, "_custom_endpoint_url", None) or os.environ.get(
-                "WALBERT_ENDPOINT_URL", ""
-            )
-            api_key = getattr(_cfg, "_custom_api_key", None) or os.environ.get(
-                "WALBERT_API_KEY", ""
-            )
-            model_name = getattr(_cfg, "_custom_model_name", None) or os.environ.get(
-                "WALBERT_MODEL_NAME", ""
-            )
-            timeout = int(
-                getattr(_cfg, "_timeout", None)
-                or os.environ.get("WALBERT_TIMEOUT", "300")
-            )
-            verify_ssl = getattr(_cfg, "_verify_ssl", None)
-            if verify_ssl is None:
-                verify_ssl = os.environ.get("WALBERT_VERIFY_SSL", "false").lower() not in (
-                    "false", "0", ""
-                )
-        except Exception:
-            endpoint_url = os.environ.get("WALBERT_ENDPOINT_URL", "")
-            api_key = os.environ.get("WALBERT_API_KEY", "")
-            model_name = os.environ.get("WALBERT_MODEL_NAME", "")
-            timeout = int(os.environ.get("WALBERT_TIMEOUT", "300"))
-            verify_ssl = os.environ.get("WALBERT_VERIFY_SSL", "false").lower() not in (
-                "false", "0", ""
-            )
-
-        if not all([endpoint_url, model_name]):
-            raise RuntimeError(
-                "Missing LLM config: WALBERT_ENDPOINT_URL and WALBERT_MODEL_NAME "
-                "environment variables (or config) are required"
-            )
+        """Call llama-server via its OpenAI-compatible endpoint."""
 
         # Trim messages to context budget
         if self._max_context_tokens > 0 and system_prompt:
@@ -197,8 +159,8 @@ class LLMClient:
             audit_payload = {
                 "step": step,
                 "timestamp": time.time(),
-                "model": model_name,
-                "endpoint": endpoint_url,
+                "model": DEFAULT_MODEL,
+                "endpoint": ENDPOINT,
                 "message_count": len(openai_messages),
                 "messages": openai_messages,
             }
@@ -206,7 +168,7 @@ class LLMClient:
 
         # Build payload
         payload: Dict[str, Any] = {
-            "model": model_name,
+            "model": DEFAULT_MODEL,
             "messages": openai_messages,
             "stream": True,
         }
@@ -215,22 +177,15 @@ class LLMClient:
 
         # Build headers
         headers = {"Content-Type": "application/json"}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
 
         data = json.dumps(payload).encode("utf-8")
 
-        # SSL context
-        if verify_ssl is False:
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-        else:
-            ctx = None
+        # No SSL for local server
+        ctx = None
 
         # Send request
         req = urllib.request.Request(
-            endpoint_url,
+            ENDPOINT,
             data=data,
             headers=headers,
             method="POST",
@@ -241,7 +196,7 @@ class LLMClient:
         start_time = time.time()
 
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            with urllib.request.urlopen(req, timeout=300, context=ctx) as resp:
                 for line in resp:
                     if isinstance(line, bytes):
                         line = line.decode("utf-8", errors="replace")
@@ -282,7 +237,7 @@ class LLMClient:
                 {
                     "step": step,
                     "timestamp": time.time(),
-                    "model": model_name,
+                    "model": DEFAULT_MODEL,
                     "content_length": len(content),
                     "raw_response": content[:2000],
                     "total_time_s": round(total_time, 2),
