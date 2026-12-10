@@ -205,10 +205,16 @@ class ToolRegistry:
             return True
         return False
 
-    def to_prompt_format(self) -> str:
-        """Format all tools for inclusion in the system prompt."""
+    def to_prompt_format(self, enabled_tools: set = None) -> str:
+        """Format tools for inclusion in the system prompt.
+
+        If enabled_tools is provided, only include those tools.
+        """
         lines = ["\n---\n## Available Tools"]
         for name, tool in sorted(self._tools.items()):
+            # Skip if filtering and this tool is not in the enabled set
+            if enabled_tools is not None and name not in enabled_tools:
+                continue
             if isinstance(tool, BaseTool):
                 desc = tool.description
                 params = tool.parameters

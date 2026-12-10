@@ -18,7 +18,6 @@ from walbert.agent import WalbertAgent
 from walbert.config import Config
 from walbert.model_config import ModelConfig
 
-# Module-level logger so load_config() can use it before main() runs
 logger = logging.getLogger('walbert')
 
 
@@ -54,7 +53,6 @@ def load_config() -> Config:
                 peer_communication_enabled=bool(config_data.get('peer_communication_enabled', False)),
                 user_input_timeout=int(config_data.get('user_input_timeout', 60)),
                 database_path=config_data.get('database_path', 'instance/walbert.db'),
-                # AI-Builder patterns
                 max_context_tokens=int(config_data.get('max_context_tokens', 0)),
                 max_output_tokens=int(config_data.get('max_output_tokens', 0)),
                 max_tool_result_length=int(config_data.get('max_tool_result_length', 10000)),
@@ -89,71 +87,111 @@ def print_welcome_message(agent):
       \____/
 """)
     print("Welcome to Walbert — the local-first AI agent.")
-    print("Type a request and press Enter. Walbert will use tools to act on it.")
+    print("Type a request and press Enter. Walbert will act on it autonomously.")
     print()
     print("Commands:")
-    print("  exit / quit          — Leave Walbert")
-    print("  help                 — Show this message")
-    print("  tools on / off       — Enable or disable tool calls")
-    print("  peer on / off        — Enable or disable peer networking")
-    print("  log on / off         — Show raw tool execution output")
+    print("  tool <name> on / off   — Enable or disable a specific tool")
+    print("  tool list              — List all tools and their state")
+    print("  peer on / off          — Enable or disable peer networking")
+    print("  log on / off           — Show raw tool execution output")
+    print("  help                   — Show this message")
+    print("  exit / quit            — Leave Walbert")
     print()
-    status = f"Peer: {'ON' if agent.config.peer_communication_enabled else 'OFF'} | Tools: {'ON' if agent.tools_enabled else 'OFF'} | Log: {'ON' if agent.print_raw else 'OFF'} | Mode: {'autonomous' if not agent.waiting_for_user else 'waiting'}"
+    tool_state = ', '.join(
+        f"{name}={'ON' if on else 'OFF'}"
+        for name, on in sorted(agent.tool_states.items())
+    )
+    status = f"Peer: {'ON' if agent.config.peer_communication_enabled else 'OFF'} | Log: {'ON' if agent.print_raw else 'OFF'}"
     print(status)
+    print(f"Tools: {tool_state}")
     print()
 
 
 def handle_commands(agent, user_input, input_queue):
-    """Handle special commands. Returns True if command was handled, False otherwise."""
-    cmd = user_input.strip().lower().replace('  ', ' ')
-    if cmd in ('exit', 'quit', 'exit ', 'quit '):
+    """Handle special console commands. Returns True if handled."""
+    parts = user_input.strip().lower().split()
+    cmd = parts[0] if parts else ''
+
+    if cmd in ('exit', 'quit'):
         input_queue.put(("exit",))
         return True
-    elif cmd == 'help':
+
+    if cmd == 'help':
         print_welcome_message(agent)
         return True
-    elif cmd in ('tools on', 'tools: on'):
-        agent.tools_enabled = True
-        print(f"\nTool calls enabled.")
+
+    if cmd == 'tool':
+        # tool list
+        if len(parts) == 1:
+            print(f"\n{'Tool':25s} {'State':6s}  Description")
+            print("-" * 70)
+            for name, on in sorted(agent.tool_states.items()):
+                tool = agent.tools.get_tool(name)
+                desc = tool.description if tool else ""
+                if len(desc) > 40:
+                    desc = desc[:37] + "..."
+                print(f"  {name:23s} {'ON' if on else 'OFF':6s}  {desc}")
+            print()
+            return True
+
+        if len(parts) == 3 and parts[2] in ('on', 'off'):
+            tool_name = parts[1]
+            enabled = parts[2] == 'on'
+            if tool_name in agent.tool_states:
+                agent.tool_states[tool_name] = enabled
+                action = "enabled" if enabled else "disabled"
+                print(f"\nTool '{tool_name}' {action}.")
+                return True
+            else:
+                print(f"\nUnknown tool: {tool_name}")
+                print(f"Available: {', '.join(sorted(agent.tool_states.keys()))}")
+                return True
+
+        print(f"\nUsage: tool <name> on / off")
+        print(f"       tool list")
         return True
-    elif cmd in ('tools off', 'tools: off'):
-        agent.tools_enabled = False
-        print(f"\nTool calls disabled.")
+
+    if cmd == 'peer':
+        if len(parts) == 2 and parts[1] in ('on', 'off'):
+            enabled = parts[1] == 'on'
+            agent.tool_states['peer_send'] = enabled
+            if enabled and agent.comms is None:
+                print(f"\nPeer communication enabled. (Note: config has peer_communication_enabled=False)")
+            elif enabled:
+                if not agent._comms_started:
+                    agent.comms.start()
+                    agent._comms_started = True
+                print(f"\nPeer communication enabled.")
+            else:
+                if agent.comms is not None:
+                    agent.comms.stop()
+                    agent._comms_started = False
+                print(f"\nPeer communication disabled.")
+            return True
+        print(f"\nUsage: peer on / off")
         return True
-    elif cmd in ('peer on', 'peer: on'):
-        if agent.comms is None:
-            print(f"\nPeer communication not enabled in config.")
-        else:
-            agent.comms.start()
-            print(f"\nPeer communication enabled.")
+
+    if cmd == 'log':
+        if len(parts) == 2 and parts[1] in ('on', 'off'):
+            agent.print_raw = parts[1] == 'on'
+            print(f"\n{'Raw log output enabled.' if agent.print_raw else 'Raw log output disabled.'}")
+            return True
+        print(f"\nUsage: log on / off")
         return True
-    elif cmd in ('peer off', 'peer: off'):
-        if agent.comms is not None:
-            agent.comms.stop()
-            print(f"\nPeer communication disabled.")
-        return True
-    elif cmd in ('log on', 'log: on'):
-        agent.print_raw = True
-        print(f"\nRaw log output enabled. All block executions will be printed.")
-        return True
-    elif cmd in ('log off', 'log: off'):
-        agent.print_raw = False
-        print(f"\nRaw log output disabled. Only console responses will be shown.")
-        return True
+
     return False
 
 
 def run_autonomous_loop(agent, input_queue, interrupt_event):
     """Run the main autonomous loop with user input support.
 
-    User input model: the console prints ">>> ", reads a line from stdin,
-    writes it to input.txt, and the loop picks it up from there.
+    The loop runs continuously in autonomous mode, checking for user
+    input from input.txt. If user input arrives, it processes it first,
+    then resumes autonomous operation.
     """
     try:
-        # Start the conversation (starts llama-server, initializes DB, tools, etc.)
         agent.start_conversation()
 
-        # Wait for model to be ready
         while not agent.model_ready:
             time.sleep(0.1)
 
@@ -164,7 +202,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
 
         while True:
             try:
-                # --- Read user input from input.txt (written by the console below) ---
+                # --- Read user input from input.txt ---
                 user_input = None
                 if os.path.exists('input.txt'):
                     try:
@@ -207,7 +245,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     print(f"\n>>> ", end="", flush=True)
                     continue
 
-                # --- If waiting for user, block until input arrives (queue) ---
+                # --- Waiting for user ---
                 if agent.waiting_for_user:
                     if items is not None:
                         msg_type, msg = items
@@ -228,7 +266,6 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                 print(response)
                             print(f"\n>>> ", end="", flush=True)
                     else:
-                        # Non-TTY: block on queue
                         msg_type, msg = input_queue.get()
                         agent.waiting_for_user = False
                         if msg_type == "exit":
@@ -248,7 +285,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             print(f"\n>>> ", end="", flush=True)
 
                 else:
-                    # --- Autonomous mode ---
+                    # --- Autonomous mode: continuous loop ---
                     if agent.comms is not None:
                         pending_msgs = agent.comms.get_pending_messages()
                         for msg in pending_msgs:
@@ -263,14 +300,19 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                     msg["peer_ip"]
                                 )
 
+                    # Use last user input if available, otherwise autonomous exploration
                     if last_user_input is not None:
                         agent._generate_autonomous(
                             last_user_input, interrupt_event
                         )
-                        time.sleep(agent.AUTONOMOUS_LOOP_DELAY)
+                    else:
+                        agent._generate_autonomous(
+                            "No specific directive. Explore and act autonomously.",
+                            interrupt_event
+                        )
 
-                    # Brief pause before next poll
-                    time.sleep(0.1)
+                    # Brief pause before next poll for user input
+                    time.sleep(agent.AUTONOMOUS_LOOP_DELAY)
 
             except KeyboardInterrupt:
                 print(f"\nGoodbye!")
@@ -301,13 +343,7 @@ Error: {str(e)}
 
 
 def main():
-    """Main entry point.
-
-    Console loop: reads lines from stdin. Commands (exit, help, tools,
-    peer, log) are intercepted and handled directly. Everything else
-    is written to input.txt for the autonomous loop to pick up.
-    """
-    # Initialize logging
+    """Main entry point."""
     os.makedirs('instance', exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
@@ -321,14 +357,11 @@ def main():
     log_level = getattr(logging, config.log_level.upper(), logging.INFO)
     logger.setLevel(log_level)
 
-    # Create input/output queue and interrupt event
     input_queue = queue.Queue()
     interrupt_event = threading.Event()
 
-    # Create agent
     agent = WalbertAgent(config, input_queue=input_queue)
 
-    # Start the autonomous loop in a background thread
     agent_thread = threading.Thread(
         target=run_autonomous_loop,
         args=(agent, input_queue, interrupt_event),
@@ -336,13 +369,11 @@ def main():
     )
     agent_thread.start()
 
-    # Wait for the background thread to print the welcome message
-    # (it prints >>> after the welcome, so we just wait for it to be ready)
+    # Wait for the background thread to be ready
     while not agent.model_ready:
         time.sleep(0.05)
 
-    # Console input loop: read lines from stdin
-    # Commands are intercepted before writing to input.txt
+    # Console input loop
     try:
         while True:
             line = sys.stdin.readline()
@@ -354,8 +385,9 @@ def main():
             if not stripped:
                 continue
 
-            # Check for special commands (handled by foreground, not sent to LLM)
+            # Check for special commands
             if handle_commands(agent, stripped, input_queue):
+                print(">>> ", end="", flush=True)
                 continue
 
             # Not a command — write to input.txt for Walbert to process

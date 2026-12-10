@@ -105,6 +105,11 @@ class WalbertAgent:
     MODEL_RESTART_DELAY = 5
     AUTONOMOUS_LOOP_DELAY = 10
 
+    @property
+    def enabled_tool_names(self):
+        """Return names of tools that are currently enabled."""
+        return [name for name, on in self.tool_states.items() if on]
+
     def __init__(self, config, model_manager=None, input_queue=None):
         self.config = config
         self.model_manager = model_manager
@@ -116,8 +121,22 @@ class WalbertAgent:
         self.db = None
         self.print_raw = False
         self.waiting_for_user = False
-        self.tools_enabled = False
         self.input_queue = input_queue
+
+        # Per-tool enable/disable state
+        self.tool_states = {
+            "task_completed": True,
+            "respond_to_user": True,
+            "request_user_input": True,
+            "db_query": True,
+            "shell_run": False,
+            "shell_script": False,
+            "python_execute": False,
+            "peer_send": False,
+            "create_tool": False,
+            "list_tools": False,
+            "get_tool": False,
+        }
 
         # Peer communication
         self.comms = (
@@ -232,9 +251,11 @@ class WalbertAgent:
             max_tokens=self.config.model_configs["model"].context_size,
             user_input=user_input,
             peers=peers,
-            tools_enabled=self.tools_enabled,
-            tool_definitions=self.tools.to_prompt_format()
-            if self.tools_enabled
+            tools_enabled=bool(self.enabled_tool_names),
+            tool_definitions=self.tools.to_prompt_format(
+                set(self.enabled_tool_names)
+            )
+            if self.enabled_tool_names
             else "",
         )
         return [
@@ -380,14 +401,20 @@ class WalbertAgent:
                 })
                 break
 
-            # Parse and execute tool calls
-            if self.tools_enabled:
+            # Parse and execute tool calls (only if at least one tool is enabled)
+            if self.enabled_tool_names:
                 tool_blocks = parse_tool_calls(model_response)
                 if tool_blocks:
                     for tc in tool_blocks:
                         total_tool_calls += 1
                         tool_name = tc["name"]
                         params = tc["params"]
+                        # Skip tools that are explicitly disabled
+                        if not self.tool_states.get(tool_name, True):
+                            self.logger.info(
+                                f"Skipping disabled tool: {tool_name}"
+                            )
+                            continue
                         self.logger.info(
                             f"Executing tool: {tool_name} with params: {list(params.keys())}"
                         )
@@ -595,14 +622,20 @@ class WalbertAgent:
                     })
                     continue
 
-            # Parse and execute tool calls
-            if self.tools_enabled:
+            # Parse and execute tool calls (only if at least one tool is enabled)
+            if self.enabled_tool_names:
                 tool_blocks = parse_tool_calls(model_response)
                 if tool_blocks:
                     for tc in tool_blocks:
                         total_tool_calls += 1
                         tool_name = tc["name"]
                         params = tc["params"]
+                        # Skip tools that are explicitly disabled
+                        if not self.tool_states.get(tool_name, True):
+                            self.logger.info(
+                                f"Skipping disabled tool: {tool_name}"
+                            )
+                            continue
                         self.logger.info(
                             f"Autonomous tool: {tool_name} with params: {list(params.keys())}"
                         )
