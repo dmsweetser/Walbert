@@ -270,9 +270,13 @@ class GetTool(BaseTool):
 class DbQueryTool(BaseTool):
     """Execute a SQL query against the Walbert SQLite database."""
     name = "db_query"
-    description = "Execute a SQL query against the Walbert SQLite database."
+    description = (
+        "Execute a SQL query against the Walbert SQLite database. "
+        "Use SELECT to read data, INSERT to add records, CREATE TABLE to create new tables. "
+        "Always check the schema first with: PRAGMA table_info('table_name') or SELECT sql FROM sqlite_master WHERE type='table';"
+    )
     parameters: Dict[str, Any] = {
-        "db_path": {"type": "string", "description": "Path to SQLite database", "required": False, "default": "instance/walbert.db"},
+        "db_path": {"type": "string", "description": "Path to SQLite database (default: instance/walbert.db)", "required": False, "default": "instance/walbert.db"},
         "sql": {"type": "string", "description": "SQL statement to execute", "required": True}
     }
 
@@ -280,20 +284,52 @@ class DbQueryTool(BaseTool):
         import sqlite3
         db_path = params.get("db_path", "instance/walbert.db")
         sql = params["sql"]
+        if not sql:
+            return ToolResult(False, "", error="No SQL provided")
+
         try:
+            db_dir = os.path.dirname(db_path)
+            if db_dir:
+                os.makedirs(db_dir, exist_ok=True)
             conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
             cursor.execute(sql)
-            if sql.strip().upper().startswith("SELECT"):
+
+            is_select = sql.strip().lower().startswith(("select", "pragma", "table", "explain"))
+
+            if is_select:
                 rows = cursor.fetchall()
-                result = str(rows) if rows else "[]"
+                if not rows:
+                    col_names = [d[0] for d in cursor.description] if cursor.description else []
+                    if col_names:
+                        result = f"Columns: {', '.join(col_names)}\nNo rows returned."
+                    else:
+                        result = "Query returned no data."
+                    conn.close()
+                    return ToolResult(True, result, summary="No data returned")
+
+                col_names = [d[0] for d in cursor.description] if cursor.description else []
+                lines = [" | ".join(str(c) for c in col_names)]
+                lines.append("-" * (len(col_names) * 15))
+                for row in rows:
+                    row_str = " | ".join(str(v) if v is not None else "NULL" for v in row)
+                    lines.append(row_str)
+                result_text = "\n".join(lines)
+                conn.close()
+                return ToolResult(True, result_text, summary=f"Returned {len(rows)} row(s)")
             else:
                 conn.commit()
-                result = "OK"
-            conn.close()
-            return ToolResult(True, result, summary="SQL executed successfully")
+                row_count = cursor.rowcount
+                conn.close()
+                result_text = f"OK: {row_count} row(s) affected"
+                return ToolResult(True, result_text, summary=f"{row_count} row(s) affected")
+        except sqlite3.OperationalError as e:
+            return ToolResult(False, "", error=f"SQL error: {e}")
+        except sqlite3.Error as e:
+            return ToolResult(False, "", error=f"Database error: {e}")
         except Exception as e:
-            return ToolResult(False, "", error=f"SQL execution error: {e}")
+            return ToolResult(False, "", error=str(e))
 
 
 # ===================================================================

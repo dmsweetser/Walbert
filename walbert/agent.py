@@ -107,8 +107,26 @@ class WalbertAgent:
 
     @property
     def enabled_tool_names(self):
-        """Return names of tools that are currently enabled."""
-        return [name for name, on in self.tool_states.items() if on]
+        """Return names of tools that are currently enabled.
+
+        Includes built-in tools from tool_states plus any custom tools
+        from the registry that aren't yet tracked (they default to ON).
+        """
+        names = [name for name, on in self.tool_states.items() if on]
+        # Custom tools not yet in tool_states default to enabled
+        if hasattr(self, 'tools') and self.tools:
+            for name in self.tools._tools:
+                if name not in self.tool_states:
+                    names.append(name)
+        return names
+
+    def sync_tool_states(self):
+        """Sync tool_states with the registry — add any new custom tools."""
+        if not hasattr(self, 'tools') or not self.tools:
+            return
+        for name in self.tools._tools:
+            if name not in self.tool_states:
+                self.tool_states[name] = True  # custom tools default ON
 
     def __init__(self, config, model_manager=None, input_queue=None):
         self.config = config
@@ -136,6 +154,13 @@ class WalbertAgent:
             "create_tool": False,
             "list_tools": False,
             "get_tool": False,
+            "update_self_awareness": True,
+            "update_user_awareness": True,
+            "update_user_directive": True,
+            "update_immediate_task": True,
+            "update_ultimate_task": True,
+            "update_impediment": True,
+            "update_peer_awareness": True,
         }
 
         # Peer communication
@@ -181,7 +206,29 @@ class WalbertAgent:
             from walbert.tools.builtins.shell import set_comms
             set_comms(self.comms)
 
+        # Wire up agent reference for state update tools
+        state_tool_names = [
+            "update_self_awareness",
+            "update_user_awareness",
+            "update_user_directive",
+            "update_immediate_task",
+            "update_ultimate_task",
+            "update_impediment",
+            "update_peer_awareness",
+        ]
+        for name in state_tool_names:
+            tool = self.tools.get_tool(name)
+            if tool:
+                tool._agent = self
+
+        # Ensure DB has tables
+        self.db.connect()
+        self.db.init_schema()
+
         self.logger.info(f"Initialized {len(self.tools.list_tools())} tools")
+
+        # Sync tool_states with registry (adds any custom tools, defaults to ON)
+        self.sync_tool_states()
 
     def _init_ai_builder_patterns(self):
         """Initialize audit trail, LLM client."""
@@ -217,8 +264,9 @@ class WalbertAgent:
                 self.session_dir = session_dir
                 self._init_components()
                 self._init_ai_builder_patterns()
-                self.db.connect()
+                # DB already connected in _init_components()
                 self.state.refresh_system_prompt()
+                self.state.refresh_db_schema()
                 self.model_ready = True
                 if (
                     self.config.peer_communication_enabled
@@ -622,6 +670,19 @@ class WalbertAgent:
                     })
                     continue
 
+            # Check for task_completed
+            if 'task_completed' in model_response and '[TOOL:task_completed]' in model_response:
+                final_summary = "Task completed"
+                import re
+                summary_match = re.search(r'summary:\s*(.*?)(?:\n|\Z)', model_response, re.DOTALL)
+                if summary_match:
+                    final_summary = summary_match.group(1).strip()
+                messages.append({
+                    "role": "user",
+                    "content": f"[COMPLETION]\n{final_summary}",
+                })
+                break
+
             # Parse and execute tool calls (only if at least one tool is enabled)
             if self.enabled_tool_names:
                 tool_blocks = parse_tool_calls(model_response)
@@ -660,6 +721,20 @@ class WalbertAgent:
                                 f"tool_error:{tool_name}",
                                 result.get("error", "Unknown error"),
                             )
+                            self.state.append_block(
+                                "tool_error",
+                                f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}",
+                            )
+                            # Inject failure feedback as a user message
+                            messages.append({
+                                "role": "user",
+                                "content": (
+                                    f"REMINDER: Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}. "
+                                    f"Fix your approach and try again.\n"
+                                    f"Remember: use [TOOL:tool_name] with single-line params like `key:value`, then [TOOL_END].\n"
+                                    f"Do NOT output prose, markdown, or code blocks."
+                                ),
+                            })
 
                         # If request_user_input signaled waiting (summary starts with [WAITING_FOR_INPUT])
                         if tool_name == "request_user_input" and result.get("success"):

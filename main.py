@@ -53,8 +53,8 @@ def load_config() -> Config:
                 peer_communication_enabled=bool(config_data.get('peer_communication_enabled', False)),
                 user_input_timeout=int(config_data.get('user_input_timeout', 60)),
                 database_path=config_data.get('database_path', 'instance/walbert.db'),
-                max_context_tokens=int(config_data.get('max_context_tokens', 0)),
-                max_output_tokens=int(config_data.get('max_output_tokens', 0)),
+                max_context_tokens=int(config_data.get("max_context_tokens", 2048)),
+                max_output_tokens=int(config_data.get("max_output_tokens", 0)),
                 max_tool_result_length=int(config_data.get('max_tool_result_length', 10000)),
                 max_steps=int(config_data.get('max_steps', 50)),
                 custom_endpoint_url=config_data.get('custom_endpoint_url', ''),
@@ -98,8 +98,8 @@ def print_welcome_message(agent):
     print("  exit / quit            — Leave Walbert")
     print()
     tool_state = ', '.join(
-        f"{name}={'ON' if on else 'OFF'}"
-        for name, on in sorted(agent.tool_states.items())
+        f"{name}={'ON' if agent.tool_states.get(name, True) else 'OFF'}"
+        for name in sorted(agent.tool_states.keys())
     )
     status = f"Peer: {'ON' if agent.config.peer_communication_enabled else 'OFF'} | Log: {'ON' if agent.print_raw else 'OFF'}"
     print(status)
@@ -121,6 +121,8 @@ def handle_commands(agent, user_input, input_queue):
         return True
 
     if cmd == 'tools':
+        # Sync with registry first (pick up any new custom tools)
+        agent.sync_tool_states()
         # tool list
         if len(parts) == 1:
             print(f"\n{'Tool':25s} {'State':6s}  Description")
@@ -143,6 +145,12 @@ def handle_commands(agent, user_input, input_queue):
                 print(f"\nTool '{tool_name}' {action}.")
                 return True
             else:
+                # Check if it exists in the registry as a custom tool
+                if agent.tools.get_tool(tool_name):
+                    agent.tool_states[tool_name] = enabled
+                    action = "enabled" if enabled else "disabled"
+                    print(f"\nTool '{tool_name}' {action}.")
+                    return True
                 print(f"\nUnknown tool: {tool_name}")
                 print(f"Available: {', '.join(sorted(agent.tool_states.keys()))}")
                 return True
@@ -242,6 +250,9 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     print()
                     if response:
                         print(response)
+                    # After processing user input, briefly pause before autonomous
+                    # to avoid re-processing the same input immediately
+                    time.sleep(1)
                     print(f"\n>>> ", end="", flush=True)
                     continue
 
@@ -303,7 +314,8 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     # Use last user input if available, otherwise autonomous exploration
                     if last_user_input is not None:
                         agent._generate_autonomous(
-                            last_user_input, interrupt_event
+                            f"Continue acting on: {last_user_input}",
+                            interrupt_event
                         )
                     else:
                         agent._generate_autonomous(
@@ -373,26 +385,34 @@ def main():
     while not agent.model_ready:
         time.sleep(0.05)
 
-    # Console input loop
+    # Console input loop — only active if stdin is a TTY (interactive)
+    # When running non-interactively (e.g., from scripts), the foreground
+    # loop is skipped and the agent picks up input.txt directly.
     try:
-        while True:
-            line = sys.stdin.readline()
-            if not line:
-                break
-            line = line.rstrip('\n\r')
-            stripped = line.strip()
+        if sys.stdin.isatty():
+            while True:
+                line = sys.stdin.readline()
+                if not line:
+                    break
+                line = line.rstrip('\n\r')
+                stripped = line.strip()
 
-            if not stripped:
-                continue
+                if not stripped:
+                    continue
 
-            # Check for special commands
-            if handle_commands(agent, stripped, input_queue):
-                print(">>> ", end="", flush=True)
-                continue
+                # Check for special commands
+                if handle_commands(agent, stripped, input_queue):
+                    print(">>> ", end="", flush=True)
+                    continue
 
-            # Not a command — write to input.txt for Walbert to process
-            with open('input.txt', 'w', encoding='utf-8') as f:
-                f.write(stripped)
+                # Not a command — write to input.txt for Walbert to process
+                with open('input.txt', 'w', encoding='utf-8') as f:
+                    f.write(stripped)
+        else:
+            # Non-interactive: just keep the process alive and poll input.txt
+            # The autonomous loop will pick up input.txt directly
+            while True:
+                time.sleep(1)
 
     except KeyboardInterrupt:
         pass

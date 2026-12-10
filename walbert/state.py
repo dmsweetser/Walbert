@@ -73,6 +73,16 @@ class AgentState:
 1. **Execution**: Address `## Latest User Input` directly. Take action using tools.
 2. **Autonomy**: After receiving input, review your state and act immediately.
 3. **Tool Calling**: You MUST use tool calls to take action. Never output prose, markdown, code blocks, or JSON.
+4. **Database**: When asked to create/store data, use `db_query` with INSERT. When asked to list/read, use SELECT. Always check the schema first.
+5. **Self-Revision**: After completing a task or when you've learned something significant, use the `update_*` tools to revise your state files so the next round has accurate context. Available state tools:
+   - `update_self_awareness(content)` — Update what you know about yourself
+   - `update_user_awareness(content)` — Update what you know about the user
+   - `update_user_directive(content)` — Update the user's current goal/instruction
+   - `update_immediate_task(content)` — Update your next concrete action
+   - `update_ultimate_task(content)` — Update your long-term mission
+   - `update_impediment(content)` — Update any blocker or limitation
+   - `update_peer_awareness(peer_ip, content)` — Update knowledge about a peer
+   Write concise, useful summaries. The next round will only see these state files, not the full history.
 
 ## Tool Call Format
 Use THIS EXACT format for every single action. Nothing else.
@@ -363,7 +373,7 @@ CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL:tool_name]
         else:
             base_prompt += f"## Pending Peer Responses: None\n\n"
 
-        # Tool definitions
+        # Tool definitions — compact format
         if tools_enabled and tool_definitions:
             base_prompt += tool_definitions
 
@@ -376,22 +386,16 @@ CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL:tool_name]
         if user_input:
             base_prompt += f"## Latest User Input\n{user_input}\n\n"
 
-        # Add recent blocks with token-aware truncation
-        if self._recent_blocks:
+        # Add recent blocks with token-aware truncation — keep only last N blocks
+        max_blocks = 6
+        blocks = self._recent_blocks[-max_blocks:]
+        if blocks:
             blocks_text = ""
-            kept = 0
-            for b in self._recent_blocks:
+            for b in blocks:
                 block_str = f"HISTORY: [{b['type']}] {b['content']}\n\n"
-                if self._estimate_tokens(base_prompt + blocks_text + block_str) <= max_tokens:
-                    blocks_text += block_str
-                    kept += 1
-                else:
-                    break
+                blocks_text += block_str
 
-            if blocks_text:
-                base_prompt += f"## Recent Activity\n{blocks_text}"
-            elif kept == 0:
-                base_prompt += f"## Recent Activity (truncated — context full)\n"
+            base_prompt += f"## Recent Activity\n{blocks_text}"
 
         return base_prompt
 
@@ -447,3 +451,35 @@ CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL:tool_name]
             details.append("Hardware specs: psutil not installed")
 
         return "\n".join(details)
+
+    # ===================================================================
+    # Public update methods (for state update tools)
+    # ===================================================================
+
+    def update_self_awareness(self, text: str) -> None:
+        self._self_awareness = text
+        self._save_self_awareness()
+
+    def update_user_awareness(self, text: str) -> None:
+        self._user_awareness = text
+        self._save_user_awareness()
+
+    def update_user_directive(self, text: str) -> None:
+        self._user_directive = text
+        self._save_user_directive()
+
+    def update_immediate_task(self, text: str) -> None:
+        self._immediate_task = text
+        self._save_immediate_task()
+
+    def update_ultimate_task(self, text: str) -> None:
+        self._ultimate_task = text
+        self._save_ultimate_task()
+
+    def update_impediment(self, text: str) -> None:
+        self._impediment = text
+        self._save_impediment()
+
+    def update_peer_awareness(self, peer_ip: str, text: str) -> None:
+        self._peer_awareness[peer_ip] = text
+        self._save_peer_awareness()

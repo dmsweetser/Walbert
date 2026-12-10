@@ -147,6 +147,14 @@ class LLMClient:
                 messages, system_prompt, self._max_context_tokens
             )
 
+        # Hard cap: if the system prompt alone exceeds context, truncate it
+        if self._max_context_tokens > 0:
+            system_tokens = estimate_tokens(system_prompt)
+            if system_tokens > self._max_context_tokens - 200:
+                # Reserve 200 tokens for user message + output
+                system_prompt = system_prompt[:max(0, (self._max_context_tokens - 200) * 4)]
+                messages[0]["content"] = system_prompt
+
         # Build OpenAI-format messages
         openai_messages = [
             {"role": msg["role"], "content": msg.get("content", "")}

@@ -68,6 +68,56 @@ def _make_db_query():
     return DbQueryTool("")
 
 
+def _make_create_tool():
+    from walbert.tools.builtins.shell import CreateTool
+    return CreateTool("")
+
+
+def _make_list_tools():
+    from walbert.tools.builtins.shell import ListToolsTool
+    return ListToolsTool("")
+
+
+def _make_get_tool():
+    from walbert.tools.builtins.shell import GetTool
+    return GetTool("")
+
+
+def _make_update_self_awareness():
+    from walbert.tools.builtins.state import UpdateSelfAwarenessTool
+    return UpdateSelfAwarenessTool("")
+
+
+def _make_update_user_awareness():
+    from walbert.tools.builtins.state import UpdateUserAwarenessTool
+    return UpdateUserAwarenessTool("")
+
+
+def _make_update_user_directive():
+    from walbert.tools.builtins.state import UpdateUserDirectiveTool
+    return UpdateUserDirectiveTool("")
+
+
+def _make_update_immediate_task():
+    from walbert.tools.builtins.state import UpdateImmediateTaskTool
+    return UpdateImmediateTaskTool("")
+
+
+def _make_update_ultimate_task():
+    from walbert.tools.builtins.state import UpdateUltimateTaskTool
+    return UpdateUltimateTaskTool("")
+
+
+def _make_update_impediment():
+    from walbert.tools.builtins.state import UpdateImpedimentTool
+    return UpdateImpedimentTool("")
+
+
+def _make_update_peer_awareness():
+    from walbert.tools.builtins.state import UpdatePeerAwarenessTool
+    return UpdatePeerAwarenessTool("")
+
+
 DEFAULT_TOOLS: Dict[str, Any] = {
     "shell_run": _make_shell_run(),
     "shell_script": _make_shell_script(),
@@ -77,6 +127,16 @@ DEFAULT_TOOLS: Dict[str, Any] = {
     "respond_to_user": _make_respond_to_user(),
     "request_user_input": _make_request_user_input(),
     "db_query": _make_db_query(),
+    "create_tool": _make_create_tool(),
+    "list_tools": _make_list_tools(),
+    "get_tool": _make_get_tool(),
+    "update_self_awareness": _make_update_self_awareness(),
+    "update_user_awareness": _make_update_user_awareness(),
+    "update_user_directive": _make_update_user_directive(),
+    "update_immediate_task": _make_update_immediate_task(),
+    "update_ultimate_task": _make_update_ultimate_task(),
+    "update_impediment": _make_update_impediment(),
+    "update_peer_awareness": _make_update_peer_awareness(),
 }
 
 
@@ -209,6 +269,7 @@ class ToolRegistry:
         """Format tools for inclusion in the system prompt.
 
         If enabled_tools is provided, only include those tools.
+        Uses compact format to save context tokens.
         """
         lines = ["\n---\n## Available Tools"]
         for name, tool in sorted(self._tools.items()):
@@ -224,20 +285,18 @@ class ToolRegistry:
             else:
                 continue
 
+            # Compact parameter format: "name (type): description"
             param_str = ""
             if params:
                 param_parts = []
                 for pname, pdef in params.items():
                     if isinstance(pdef, dict):
-                        required = pdef.get("required", False)
                         ptype = pdef.get("type", "string")
                         pdesc = pdef.get("description", "")
                     else:
-                        required = False
                         ptype = str(pdef)
                         pdesc = ""
-                    req_mark = " (required)" if required else ""
-                    param_parts.append(f"  - {pname} ({ptype}){req_mark}: {pdesc}")
+                    param_parts.append(f"    {pname} ({ptype}): {pdesc}")
                 param_str = "\n" + "\n".join(param_parts)
             lines.append(f"\n### {name}")
             lines.append(f"Description: {desc}")
