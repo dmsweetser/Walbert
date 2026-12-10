@@ -62,7 +62,7 @@ if not exist "%MODEL_DIR%" mkdir "%MODEL_DIR%"
 if exist "%MODEL_DIR%\%model_file%" (
     echo [walbert] Model already present.
 ) else (
-    echo [walbert] Downloading %model_file% (~1.4 GB)...
+    echo [walbert] Downloading %model_file%...
     curl -fSL -C - -o "%MODEL_DIR%\%model_file%" "%model_url%" || (
         echo [warn] Model download failed
     )

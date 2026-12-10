@@ -72,7 +72,7 @@ download_model() {
     log "Model already present: $file"
     return 0
   fi
-  log "Downloading $file (~1.4 GB)..."
+  log "Downloading $file..."
   if ! curl -fSL -C - ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$path" "$url"; then
     warn "Model download failed."
     return 1
