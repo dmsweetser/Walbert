@@ -98,12 +98,12 @@ def print_welcome_message(agent):
     print("  peer on / off        — Enable or disable peer networking")
     print("  log on / off         — Show raw tool execution output")
     print()
-    status = f"Peer: {'ON' if agent.config.peer_communication_enabled else 'OFF'} | Tools: {'ON' if agent.tools_enabled else 'OFF'} | Mode: {'autonomous' if not agent.waiting_for_user else 'waiting'}"
+    status = f"Peer: {'ON' if agent.config.peer_communication_enabled else 'OFF'} | Tools: {'ON' if agent.tools_enabled else 'OFF'} | Log: {'ON' if agent.print_raw else 'OFF'} | Mode: {'autonomous' if not agent.waiting_for_user else 'waiting'}"
     print(status)
     print()
 
 
-def handle_commands(agent, user_input, input_queue, interrupt_event):
+def handle_commands(agent, user_input, input_queue):
     """Handle special commands. Returns True if command was handled, False otherwise."""
     cmd = user_input.strip().lower().replace('  ', ' ')
     if cmd in ('exit', 'quit', 'exit ', 'quit '):
@@ -114,25 +114,31 @@ def handle_commands(agent, user_input, input_queue, interrupt_event):
         return True
     elif cmd in ('tools on', 'tools: on'):
         agent.tools_enabled = True
-        print(f"{chr(10)}Tool calls enabled.")
+        print(f"\nTool calls enabled.")
         return True
     elif cmd in ('tools off', 'tools: off'):
         agent.tools_enabled = False
-        print(f"{chr(10)}Tool calls disabled.")
+        print(f"\nTool calls disabled.")
         return True
     elif cmd in ('peer on', 'peer: on'):
-        agent.enable_peer_communication()
+        if agent.comms is None:
+            print(f"\nPeer communication not enabled in config.")
+        else:
+            agent.comms.start()
+            print(f"\nPeer communication enabled.")
         return True
     elif cmd in ('peer off', 'peer: off'):
-        agent.disable_peer_communication()
+        if agent.comms is not None:
+            agent.comms.stop()
+            print(f"\nPeer communication disabled.")
         return True
     elif cmd in ('log on', 'log: on'):
         agent.print_raw = True
-        print(f"{chr(10)}Raw log output enabled. All block executions will be printed.")
+        print(f"\nRaw log output enabled. All block executions will be printed.")
         return True
     elif cmd in ('log off', 'log: off'):
         agent.print_raw = False
-        print(f"{chr(10)}Raw log output disabled. Only console responses will be shown.")
+        print(f"\nRaw log output disabled. Only console responses will be shown.")
         return True
     return False
 
@@ -152,6 +158,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
             time.sleep(0.1)
 
         print_welcome_message(agent)
+        print(">>> ", end="", flush=True)
 
         last_user_input = None
 
@@ -285,7 +292,7 @@ Error: {str(e)}
                     interrupt_event.clear()
 
     except KeyboardInterrupt:
-        print(f"{chr(10)}Goodbye!")
+        print(f"\nGoodbye!")
         input_queue.put(("exit",))
     except Exception as e:
         logger.error(f"Error in main loop: {e}", exc_info=True)
@@ -296,8 +303,9 @@ Error: {str(e)}
 def main():
     """Main entry point.
 
-    Console loop: prints ">>> ", reads a line from stdin, writes it to
-    input.txt. Walbert's autonomous loop picks it up from there.
+    Console loop: reads lines from stdin. Commands (exit, help, tools,
+    peer, log) are intercepted and handled directly. Everything else
+    is written to input.txt for the autonomous loop to pick up.
     """
     # Initialize logging
     os.makedirs('instance', exist_ok=True)
@@ -328,24 +336,32 @@ def main():
     )
     agent_thread.start()
 
-    # Console input loop: read lines from stdin, write to input.txt
-    print(">>> ", end="", flush=True)
+    # Wait for the background thread to print the welcome message
+    # (it prints >>> after the welcome, so we just wait for it to be ready)
+    while not agent.model_ready:
+        time.sleep(0.05)
+
+    # Console input loop: read lines from stdin
+    # Commands are intercepted before writing to input.txt
     try:
         while True:
             line = sys.stdin.readline()
             if not line:
-                # EOF
                 break
             line = line.rstrip('\n\r')
-            if line.strip():
-                # Write to input.txt for Walbert to pick up
-                with open('input.txt', 'w', encoding='utf-8') as f:
-                    f.write(line)
-            else:
-                # Empty line — send empty input to Walbert
-                with open('input.txt', 'w', encoding='utf-8') as f:
-                    f.write('')
-            print(">>> ", end="", flush=True)
+            stripped = line.strip()
+
+            if not stripped:
+                continue
+
+            # Check for special commands (handled by foreground, not sent to LLM)
+            if handle_commands(agent, stripped, input_queue):
+                continue
+
+            # Not a command — write to input.txt for Walbert to process
+            with open('input.txt', 'w', encoding='utf-8') as f:
+                f.write(stripped)
+
     except KeyboardInterrupt:
         pass
     finally:

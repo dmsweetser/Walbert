@@ -116,7 +116,7 @@ class WalbertAgent:
         self.db = None
         self.print_raw = False
         self.waiting_for_user = False
-        self.tools_enabled = True
+        self.tools_enabled = False
         self.input_queue = input_queue
 
         # Peer communication
