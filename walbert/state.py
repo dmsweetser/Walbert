@@ -87,15 +87,22 @@ class AgentState:
 ## Tool Call Format
 Use THIS EXACT format for every single action. Nothing else.
 
-[TOOL:tool_name]
-param1:value1
-param2:value2
+[TOOL_START]
+tool_name
+[PARAM]
+param_name
+param_value
+[PARAM]
+another_param
+another_value
 [TOOL_END]
 
 Rules:
-- param lines are key:value pairs (one per line)
-- Multi-line values: start with `key:`, then put content on following lines
+- Each parameter is wrapped in its own [PARAM] ... [PARAM] block
+- The parameter name is on one line, its value on the next
+- Multi-line values: continue content on following lines until the next [PARAM]
 - ALWAYS close with [TOOL_END] on its own line
+- NEVER use [TOOL:tool_name] format
 - NEVER use [TOOL_CALLS] prefix
 - NEVER use [walbert_tool:] format
 - NEVER use markdown code blocks around tool calls
@@ -103,25 +110,37 @@ Rules:
 - If you need multiple tools, output them one after another
 
 Examples:
-[TOOL:shell_run]
-command:ls -la
+[TOOL_START]
+shell_run
+[PARAM]
+command
+ls -la
 [TOOL_END]
 
-[TOOL:shell_run]
-command:echo hello > /tmp/test.txt
+[TOOL_START]
+shell_run
+[PARAM]
+command
+echo hello > /tmp/test.txt
 [TOOL_END]
 
-[TOOL:python_execute]
-code:print("hello")
+[TOOL_START]
+python_execute
+[PARAM]
+code
+print("hello")
 [TOOL_END]
 
 When done with all actions:
-[TOOL:task_completed]
-summary:One-line summary of what was accomplished.
+[TOOL_START]
+task_completed
+[PARAM]
+summary
+One-line summary of what was accomplished.
 [TOOL_END]
 
 ---
-CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL:tool_name]...[TOOL_END] format. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just tool calls.
+CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL_START]/[TOOL_END] format. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just tool calls.
 ---
         """.format(machine_details=self._get_machine_details())
 

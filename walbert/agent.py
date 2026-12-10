@@ -76,15 +76,17 @@ def load_config() -> Config:
                 peer_communication_enabled=bool(config_data.get("peer_communication_enabled", False)),
                 user_input_timeout=int(config_data.get("user_input_timeout", 60)),
                 database_path=config_data.get("database_path", "instance/walbert.db"),
-                # AI-Builder patterns
-                max_context_tokens=int(config_data.get("max_context_tokens", 0)),
+                # AI-Builder patterns: context management
+                max_context_tokens=int(config_data.get("max_context_tokens", 4096)),
                 max_output_tokens=int(config_data.get("max_output_tokens", 0)),
                 max_tool_result_length=int(config_data.get("max_tool_result_length", 10000)),
+                max_steps=int(config_data.get("max_steps", 20)),
+                # AI-Builder patterns: LLM endpoint
                 custom_endpoint_url=config_data.get("custom_endpoint_url", ""),
                 custom_api_key=config_data.get("custom_api_key", ""),
                 custom_model_name=config_data.get("custom_model_name", ""),
                 custom_verify_ssl=config_data.get("custom_verify_ssl", True),
-                timeout=int(config_data.get("timeout", 300)),
+                timeout=int(config_data.get("timeout", 7200)),
             )
     except FileNotFoundError:
         logger.error("instance/config.json not found")
@@ -99,6 +101,10 @@ class WalbertAgent:
 
     Core loop: LLM call → parse tool calls → execute → append results → repeat
     until task_completed, max_steps, or no tool calls.
+
+    Runs indefinitely as discrete autonomous rounds: each round starts fresh
+    from the system prompt + persisted state, executes up to max_steps tool
+    calls, then loops back for a new round.
     """
 
     DEFAULT_USER_CONTROL_TIMEOUT = 300
@@ -107,13 +113,8 @@ class WalbertAgent:
 
     @property
     def enabled_tool_names(self):
-        """Return names of tools that are currently enabled.
-
-        Includes built-in tools from tool_states plus any custom tools
-        from the registry that aren't yet tracked (they default to ON).
-        """
+        """Return names of tools that are currently enabled."""
         names = [name for name, on in self.tool_states.items() if on]
-        # Custom tools not yet in tool_states default to enabled
         if hasattr(self, 'tools') and self.tools:
             for name in self.tools._tools:
                 if name not in self.tool_states:
@@ -126,7 +127,7 @@ class WalbertAgent:
             return
         for name in self.tools._tools:
             if name not in self.tool_states:
-                self.tool_states[name] = True  # custom tools default ON
+                self.tool_states[name] = True
 
     def __init__(self, config, model_manager=None, input_queue=None):
         self.config = config
@@ -185,9 +186,18 @@ class WalbertAgent:
         )
 
         # Tool system
-        self.tool_parser = None  # using module-level parse()
         self.tools = ToolRegistry()
         self.tool_executor = None
+
+        # Tool format example for LLM feedback
+        self._tool_format_example = (
+            "[TOOL_START]\n"
+            "tool_name\n"
+            "[PARAM]\n"
+            "param_name\n"
+            "param_value\n"
+            "[TOOL_END]"
+        )
 
     def _init_components(self):
         """Initialize components that depend on DB connection."""
@@ -226,8 +236,6 @@ class WalbertAgent:
         self.db.init_schema()
 
         self.logger.info(f"Initialized {len(self.tools.list_tools())} tools")
-
-        # Sync tool_states with registry (adds any custom tools, defaults to ON)
         self.sync_tool_states()
 
     def _init_ai_builder_patterns(self):
@@ -245,7 +253,7 @@ class WalbertAgent:
         max_context = self.config.model_configs["model"].context_size
         max_output = self.config.model_configs["model"].output_tokens
         self.llm_client = LLMClient(
-            max_context_tokens=max_context,
+            max_context_tokens=self.config.max_context_tokens,
             max_output_tokens=max_output,
             max_tool_result_length=getattr(self.config, "max_tool_result_length", 10000),
             audit_dir=self.audit_dir,
@@ -264,7 +272,6 @@ class WalbertAgent:
                 self.session_dir = session_dir
                 self._init_components()
                 self._init_ai_builder_patterns()
-                # DB already connected in _init_components()
                 self.state.refresh_system_prompt()
                 self.state.refresh_db_schema()
                 self.model_ready = True
@@ -310,6 +317,16 @@ class WalbertAgent:
             {"role": "system", "content": prompt},
         ]
 
+    def _format_tool_block(self, tool_name: str, params: Dict[str, str]) -> str:
+        """Format a tool block for LLM feedback examples."""
+        lines = ["[TOOL_START]", tool_name]
+        for pname, pval in params.items():
+            lines.append("[PARAM]")
+            lines.append(pname)
+            lines.append(pval)
+        lines.append("[TOOL_END]")
+        return "\n".join(lines)
+
     def _generate_response(
         self, user_input: str, interrupt_event
     ) -> str:
@@ -317,21 +334,13 @@ class WalbertAgent:
 
         Multi-step agentic loop: LLM → parse → execute → repeat
         until task_completed, max_steps, or no tool calls.
-
-        Each iteration builds a fresh prompt from state (persisted awareness
-        blocks + recent tool results). No accumulated conversation history.
         """
         self.state.set_pending_peer_responses(self._pending_peer_responses)
 
-        # Multi-step agentic loop settings
-        try:
-            max_steps = int(getattr(self.config, 'max_steps', 50))
-        except (ValueError, TypeError):
-            max_steps = 50
-        runaway_threshold = 2000  # chars without a tool call → truncate
-        loop_threshold = 5  # same response pattern → detect loop
+        max_steps = int(getattr(self.config, 'max_steps', 10))
+        runaway_threshold = 2000
+        loop_threshold = 5
 
-        # Track for loop detection
         recent_responses = []
         step = 0
         total_tool_calls = 0
@@ -339,23 +348,17 @@ class WalbertAgent:
         loop_detected = False
 
         while total_tool_calls < max_steps:
-            # Check for interruption
             if interrupt_event and interrupt_event.is_set():
                 interrupt_event.clear()
                 return ""
 
-            # Increment step counter
             with self._lock:
                 self.step_counter += 1
                 step = self.step_counter
 
-            # Build a FRESH prompt each iteration from state.
-            # Continuity comes from persisted awareness blocks in the system
-            # prompt, not from accumulated conversation history.
             messages = self._build_messages(user_input)
             system_prompt = self.state.system_prompt
 
-            # Call LLM with retry and audit
             if self.status_dir:
                 from walbert.status_file import update_status
                 update_status(
@@ -384,10 +387,8 @@ class WalbertAgent:
                         extra={"phase": "error", "error": str(e)},
                     )
 
-            # Log full prompt and response (audit trail)
             self._log_full_prompt_and_response(model_response, step)
 
-            # Write step audit file
             step_data = {
                 "step": step,
                 "timestamp": time.time(),
@@ -399,9 +400,8 @@ class WalbertAgent:
                 from walbert.status_file import write_step_file
                 write_step_file(self.status_dir, step, step_data)
 
-            # --- Runaway response guard ---
-            has_tool_marker = ('[TOOL_START]' in model_response or
-                               '[TOOL:' in model_response)
+            # Runaway response guard
+            has_tool_marker = '[TOOL_START]' in model_response
             if not has_tool_marker and len(model_response) > runaway_threshold:
                 self.logger.warning(
                     f"Runaway response truncated at {runaway_threshold} chars "
@@ -409,7 +409,7 @@ class WalbertAgent:
                 )
                 model_response = model_response[:runaway_threshold]
 
-            # --- Loop detection ---
+            # Loop detection
             recent_responses.append(model_response[:200])
             if len(recent_responses) > loop_threshold:
                 recent_responses.pop(0)
@@ -426,11 +426,8 @@ class WalbertAgent:
                         "content": (
                             f"ERROR: You are repeating the exact same tool call {loop_threshold} times. "
                             f"Your last command was: {first[:200]}\n\n"
-                            f"DO NOT repeat that command. Do something DIFFERENT. "
-                            f"Format:\n"
-                            f"[TOOL:shell_run]\n"
-                            f"command:ls -la /tmp/arduino_sketch\n"
-                            f"[TOOL_END]\n"
+                            f"DO NOT repeat that command. Do something DIFFERENT.\n\n"
+                            f"Correct format:\n{self._tool_format_example}\n"
                         ),
                     })
                     continue
@@ -439,7 +436,6 @@ class WalbertAgent:
             if 'task_completed' in model_response and '[TOOL:task_completed]' in model_response:
                 final_summary = "Task completed"
                 import re
-                # Extract summary from summary: text format
                 summary_match = re.search(r'summary:\s*(.*?)(?:\n|\Z)', model_response, re.DOTALL)
                 if summary_match:
                     final_summary = summary_match.group(1).strip()
@@ -449,7 +445,7 @@ class WalbertAgent:
                 })
                 break
 
-            # Parse and execute tool calls (only if at least one tool is enabled)
+            # Parse and execute tool calls
             if self.enabled_tool_names:
                 tool_blocks = parse_tool_calls(model_response)
                 if tool_blocks:
@@ -457,26 +453,23 @@ class WalbertAgent:
                         total_tool_calls += 1
                         tool_name = tc["name"]
                         params = tc["params"]
-                        # Skip tools that are explicitly disabled
+
                         if not self.tool_states.get(tool_name, True):
-                            self.logger.info(
-                                f"Skipping disabled tool: {tool_name}"
-                            )
-                            # Feed back to LLM so it learns not to use disabled tools
+                            self.logger.info(f"Skipping disabled tool: {tool_name}")
                             available = ", ".join(sorted(self.enabled_tool_names))
+                            sample_params = {"sql": "SELECT 1"} if tool_name == "db_query" else {"command": "ls"}
+                            feedback = self._format_tool_block(tool_name, sample_params)
                             messages.append({
                                 "role": "user",
                                 "content": (
                                     f"Tool '{tool_name}' is DISABLED and was not executed. "
                                     f"Available tools: {available}. "
-                                    f"Use only the available tools.\n"
-                                    f"Format:\n"
-                                    f"[TOOL:db_query]\n"
-                                    f"sql:SELECT * FROM items\n"
-                                    f"[TOOL_END]"
+                                    f"Use only the available tools.\n\n"
+                                    f"Format:\n{feedback}\n"
                                 ),
                             })
                             continue
+
                         self.logger.info(
                             f"Executing tool: {tool_name} with params: {list(params.keys())}"
                         )
@@ -491,9 +484,7 @@ class WalbertAgent:
                         )
 
                         if result.get("success"):
-                            self.state.append_block(
-                                f"tool:{tool_name}", result_text
-                            )
+                            self.state.append_block(f"tool:{tool_name}", result_text)
                             self.state.append_block(
                                 "tool_result",
                                 f"Tool '{tool_name}' succeeded:\n{result_text[:2000]}",
@@ -507,17 +498,14 @@ class WalbertAgent:
                                 "tool_error",
                                 f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}",
                             )
-                            # Inject failure feedback as a user message
                             messages.append({
                                 "role": "user",
                                 "content": (
-                                    f"REMINDER: Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}. "
-                                    f"Fix your approach and try again.\n"
-                                    f"Remember: use [TOOL:tool_name] with single-line params like `key:value`, then [TOOL_END]."
+                                    f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}. "
+                                    f"Fix your approach and try again."
                                 ),
                             })
 
-                        # Print result
                         if self.print_raw or result.get("success"):
                             status = "OK" if result.get("success") else "FAIL"
                             self.write_output(
@@ -525,23 +513,18 @@ class WalbertAgent:
                                 f"tool_result:{tool_name}",
                             )
 
-                        # If request_user_input signaled waiting (summary starts with [WAITING_FOR_INPUT])
                         if tool_name == "request_user_input" and result.get("success"):
                             summary = result.get("summary", "")
                             if summary.startswith("[WAITING_FOR_INPUT] "):
                                 question = summary[len("[WAITING_FOR_INPUT] "):]
                                 print(f"\n{question}")
                                 self.waiting_for_user = True
-                                # Consume this tool's result as the response
                                 final_summary = model_response
                                 break
 
-                    # On success: next iteration rebuilds fresh from state.
-                    # No assistant response appended to messages.
                     if self.waiting_for_user:
                         break
                 else:
-                    # No tool calls — just text
                     stripped = model_response.strip()
                     if stripped and not stripped.startswith('['):
                         self.logger.warning(
@@ -551,12 +534,9 @@ class WalbertAgent:
                         messages.append({
                             "role": "user",
                             "content": (
-                                "Your response did not include a tool call. You MUST use a tool call to take action.\n"
-                                "Format:\n"
-                                "[TOOL:shell_run]\n"
-                                "command:arduino-cli compile --fqbn arduino:avr:uno .\n"
-                                "[TOOL_END]\n"
-                                "Do NOT output prose, markdown, or code blocks. Use ONLY the [TOOL:name] format above."
+                                "Your response did not include a tool call. You MUST use a tool call to take action.\n\n"
+                                f"Format:\n{self._tool_format_example}\n"
+                                "Do NOT output prose, markdown, or code blocks."
                             ),
                         })
             else:
@@ -574,25 +554,19 @@ class WalbertAgent:
     ) -> str:
         """Generate an autonomous instruction.
 
-        Appends an autonomy prompt to the system prompt so the LLM knows
-        to review its context and take action without further user direction.
+        Runs as a discrete round: starts fresh from system prompt + state,
+        executes up to max_steps tool calls, then returns for the next round.
         """
         self.state.set_pending_peer_responses(self._pending_peer_responses)
 
-        # Build messages
         messages = self._build_messages(last_user_input)
         system_prompt = self.state.system_prompt
 
-        # Append autonomous instruction
         messages[-1]["content"] += (
             "\n\nYou are operating autonomously. Review your current context and take action.\n"
         )
 
-        # Multi-step settings
-        try:
-            max_steps = int(getattr(self.config, 'max_steps', 50))
-        except (ValueError, TypeError):
-            max_steps = 50
+        max_steps = int(getattr(self.config, 'max_steps', 10))
         runaway_threshold = 2000
         loop_threshold = 5
 
@@ -610,9 +584,6 @@ class WalbertAgent:
                 self.step_counter += 1
                 step = self.step_counter
 
-            # Build a FRESH prompt each iteration from state.
-            # Continuity comes from persisted awareness blocks in the system
-            # prompt, not from accumulated conversation history.
             messages = self._build_messages(last_user_input)
             messages[-1]["content"] += (
                 "\n\nYou are operating autonomously. Review your current context and take action.\n"
@@ -657,13 +628,10 @@ class WalbertAgent:
             from walbert.status_file import write_step_file
             write_step_file(self.status_dir, step, step_data)
 
-            # Runaway guard
-            has_tool_marker = ('[TOOL_START]' in model_response or
-                               '[TOOL:' in model_response)
+            has_tool_marker = '[TOOL_START]' in model_response
             if not has_tool_marker and len(model_response) > runaway_threshold:
                 model_response = model_response[:runaway_threshold]
 
-            # Loop detection
             recent_responses.append(model_response[:200])
             if len(recent_responses) > loop_threshold:
                 recent_responses.pop(0)
@@ -675,29 +643,24 @@ class WalbertAgent:
                         "role": "user",
                         "content": (
                             f"ERROR: You are repeating the exact same tool call {loop_threshold} times. "
-                            f"DO NOT repeat that command. Do something DIFFERENT. "
-                            f"Format:\n"
-                            f"[TOOL:shell_run]\n"
-                            f"command:ls -la /tmp/arduino_sketch\n"
-                            f"[TOOL_END]\n"
+                            f"DO NOT repeat that command. Do something DIFFERENT.\n\n"
+                            f"Format:\n{self._tool_format_example}\n"
                         ),
                     })
                     continue
 
             # Check for task_completed
             if 'task_completed' in model_response and '[TOOL:task_completed]' in model_response:
-                final_summary = "Task completed"
                 import re
                 summary_match = re.search(r'summary:\s*(.*?)(?:\n|\Z)', model_response, re.DOTALL)
-                if summary_match:
-                    final_summary = summary_match.group(1).strip()
+                summary = summary_match.group(1).strip() if summary_match else "Task completed"
                 messages.append({
                     "role": "user",
-                    "content": f"[COMPLETION]\n{final_summary}",
+                    "content": f"[COMPLETION]\n{summary}",
                 })
                 break
 
-            # Parse and execute tool calls (only if at least one tool is enabled)
+            # Parse and execute tool calls
             if self.enabled_tool_names:
                 tool_blocks = parse_tool_calls(model_response)
                 if tool_blocks:
@@ -705,40 +668,34 @@ class WalbertAgent:
                         total_tool_calls += 1
                         tool_name = tc["name"]
                         params = tc["params"]
-                        # Skip tools that are explicitly disabled
+
                         if not self.tool_states.get(tool_name, True):
-                            self.logger.info(
-                                f"Skipping disabled tool: {tool_name}"
-                            )
-                            # Feed back to LLM so it learns not to use disabled tools
+                            self.logger.info(f"Skipping disabled tool: {tool_name}")
                             available = ", ".join(sorted(self.enabled_tool_names))
+                            sample_params = {"sql": "SELECT 1"} if tool_name == "db_query" else {"command": "ls"}
+                            feedback = self._format_tool_block(tool_name, sample_params)
                             messages.append({
                                 "role": "user",
                                 "content": (
                                     f"Tool '{tool_name}' is DISABLED and was not executed. "
                                     f"Available tools: {available}. "
-                                    f"Use only the available tools.\n"
-                                    f"Format:\n"
-                                    f"[TOOL:db_query]\n"
-                                    f"sql:SELECT * FROM items\n"
-                                    f"[TOOL_END]"
+                                    f"Use only the available tools.\n\n"
+                                    f"Format:\n{feedback}\n"
                                 ),
                             })
                             continue
+
                         self.logger.info(
                             f"Autonomous tool: {tool_name} with params: {list(params.keys())}"
                         )
                         result = self.tool_executor.execute(tool_name, params)
                         result_text = result.get("content", "")
                         if result.get("success"):
-                            self.state.append_block(
-                                f"tool:{tool_name}", result_text
-                            )
+                            self.state.append_block(f"tool:{tool_name}", result_text)
                             self.state.append_block(
                                 "tool_result",
                                 f"Tool '{tool_name}' succeeded:\n{result_text[:2000]}",
                             )
-                            # Print result
                             if self.print_raw:
                                 self.write_output(
                                     f"[Tool: {tool_name}] OK: {result_text[:500]}",
@@ -753,18 +710,14 @@ class WalbertAgent:
                                 "tool_error",
                                 f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}",
                             )
-                            # Inject failure feedback as a user message
                             messages.append({
                                 "role": "user",
                                 "content": (
-                                    f"REMINDER: Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}. "
-                                    f"Fix your approach and try again.\n"
-                                    f"Remember: use [TOOL:tool_name] with single-line params like `key:value`, then [TOOL_END].\n"
-                                    f"Do NOT output prose, markdown, or code blocks."
+                                    f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}. "
+                                    f"Fix your approach and try again."
                                 ),
                             })
 
-                        # If request_user_input signaled waiting (summary starts with [WAITING_FOR_INPUT])
                         if tool_name == "request_user_input" and result.get("success"):
                             summary = result.get("summary", "")
                             if summary.startswith("[WAITING_FOR_INPUT] "):
@@ -772,18 +725,14 @@ class WalbertAgent:
                                 print(f"\n{question}")
                                 self.waiting_for_user = True
                                 break
-                        # Next iteration: fresh prompt from state, no accumulation
                 else:
                     stripped = model_response.strip()
                     if stripped and not stripped.startswith('['):
                         messages.append({
                             "role": "user",
                             "content": (
-                                "Your response did not include a tool call. You MUST use a tool call.\n"
-                                "Format:\n"
-                                "[TOOL:shell_run]\n"
-                                "command:ls -la\n"
-                                "[TOOL_END]\n"
+                                "Your response did not include a tool call. You MUST use a tool call.\n\n"
+                                f"Format:\n{self._tool_format_example}\n"
                                 "Do NOT output prose, markdown, or code blocks."
                             ),
                         })
@@ -796,54 +745,6 @@ class WalbertAgent:
 
         self.waiting_for_user = False
         return "Continue monitoring and processing."
-
-    def _execute_tool_blocks(self, tool_calls: List[Dict[str, Any]]):
-        """Execute tool calls from the tool parser."""
-        if not tool_calls:
-            return
-
-        for tc in tool_calls:
-            tool_name = tc["name"]
-            params = tc["params"]
-            self.logger.info(
-                f"Executing tool: {tool_name} with params: {list(params.keys())}"
-            )
-
-            self._log_block_emitted(
-                f"tool:{tool_name}",
-                json.dumps({"params": params}, indent=2),
-            )
-
-            result = self.tool_executor.execute(tool_name, params)
-            result_text = result.get("content", "")
-            self._log_block_emitted(
-                f"tool_result:{tool_name}", json.dumps(result, indent=2)
-            )
-
-            if result.get("success"):
-                self.state.append_block(
-                    f"tool:{tool_name}", result_text
-                )
-                self.state.append_block(
-                    "tool_result",
-                    f"Tool '{tool_name}' succeeded:\n{result_text[:2000]}",
-                )
-            else:
-                self.state.append_block(
-                    f"tool_error:{tool_name}",
-                    result.get("error", "Unknown error"),
-                )
-                self.state.append_block(
-                    "tool_error",
-                    f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}",
-                )
-
-            if self.print_raw or result.get("success"):
-                status = "OK" if result.get("success") else "FAIL"
-                self.write_output(
-                    f"[Tool: {tool_name}] {status}: {result_text[:500]}",
-                    f"tool_result:{tool_name}",
-                )
 
     def _log_block_emitted(self, block_type: str, content: str):
         """Log an emitted block."""
@@ -902,7 +803,13 @@ class WalbertAgent:
                 print(text, end="", flush=True)
 
     def run(self, input_queue, interrupt_event=None, test_mode=False):
-        """Main agent execution loop."""
+        """Main agent execution loop.
+
+        Runs indefinitely as discrete autonomous rounds. Each round:
+        1. Builds a fresh prompt from the system prompt + persisted state
+        2. Executes up to max_steps tool calls
+        3. Loops back for the next round (or waits for user input)
+        """
         self.start_conversation()
 
         while not self.model_ready:
@@ -912,7 +819,6 @@ class WalbertAgent:
 
         while True:
             try:
-                # Non-blocking check for user input
                 try:
                     items = input_queue.get_nowait()
                     msg_type = items[0]
@@ -937,7 +843,6 @@ class WalbertAgent:
                     continue
 
                 if self.waiting_for_user:
-                    # Block until user input arrives
                     msg_type, msg = input_queue.get()
                     self.waiting_for_user = False
                     if msg_type == "exit":
@@ -953,7 +858,7 @@ class WalbertAgent:
                         self._generate_response(msg, interrupt_event)
                         print(f"\n\n\n>>>>> ", end="", flush=True)
                 else:
-                    # Autonomous mode
+                    # Autonomous mode: continuous rounds
                     if self.comms is not None:
                         pending_msgs = self.comms.get_pending_messages()
                         for msg in pending_msgs:
@@ -972,9 +877,12 @@ class WalbertAgent:
                         self._generate_autonomous(
                             last_user_input, interrupt_event
                         )
-                        time.sleep(self.AUTONOMOUS_LOOP_DELAY)
-                    else:
-                        time.sleep(0.1)
+                    elif not test_mode:
+                        self._generate_autonomous(
+                            "No specific directive. Explore and act autonomously.",
+                            interrupt_event
+                        )
+                    time.sleep(self.AUTONOMOUS_LOOP_DELAY)
 
             except KeyboardInterrupt:
                 print(f"\nGoodbye!")

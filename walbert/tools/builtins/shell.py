@@ -42,17 +42,13 @@ class ShellRunTool(BaseTool):
         try:
             timeout = int(params.get("timeout", "60")) if params.get("timeout") else 60
             command = params["command"]
-            import shlex
-            try:
-                cmd_parts = shlex.split(command)
-            except ValueError as e:
-                return ToolResult(False, "", error=f"Invalid command format: {e}")
 
             result = subprocess.run(
-                cmd_parts,
+                command,
+                shell=True,
                 capture_output=True,
                 text=True,
-                timeout=timeout
+                timeout=timeout,
             )
 
             output_parts = []

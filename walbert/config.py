@@ -28,10 +28,10 @@ class Config:
     database_path: str = "instance/walbert.db"
     llama_binary_path: str = "llama-server"
     # AI-Builder patterns: context management
-    max_context_tokens: int = 0
+    max_context_tokens: int = 4096
     max_output_tokens: int = 0
     max_tool_result_length: int = 10000
-    max_steps: int = 50
+    max_steps: int = 20
     # AI-Builder patterns: LLM endpoint
     custom_endpoint_url: str = ""
     custom_api_key: str = ""

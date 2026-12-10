@@ -1,8 +1,16 @@
 """
-Tool Parser - Parses [TOOL:tool_name] ... [TOOL_END] blocks.
+Tool Parser - Parses [TOOL_START][TOOL_NAME]...[TOOL_END] blocks.
 
-Single format: each parameter is a key:value pair on its own line.
-Multi-line values continue on subsequent lines until the next key: pattern.
+Format:
+    [TOOL_START]
+    tool_name
+    [PARAM]
+    param_name
+    param_value
+    [PARAM]
+    another_param
+    another_value
+    [TOOL_END]
 """
 
 import re
@@ -11,12 +19,17 @@ from typing import List, Dict, Any
 
 logger = logging.getLogger("walbert.tools.parser")
 
-TOOL_START_RE = re.compile(r'\[TOOL:([a-zA-Z0-9_]+)\]')
-TOOL_END_RE = re.compile(r'\[TOOL[_:]END\]', re.IGNORECASE)
+TOOL_START_RE = re.compile(r'\[TOOL_START\]')
+TOOL_NAME_RE = re.compile(r'^([a-zA-Z_][a-zA-Z0-9_]*)')
+PARAM_RE = re.compile(r'\[PARAM\]')
+TOOL_END_RE = re.compile(r'\[TOOL_END\]')
 
 
 def parse(text: str) -> List[Dict[str, Any]]:
-    """Parse all [TOOL:name]...[TOOL_END] blocks from text."""
+    """Parse all [TOOL_START]...[TOOL_END] blocks from text.
+
+    Returns a list of dicts with 'name' and 'params' keys.
+    """
     tools = []
     pos = 0
 
@@ -25,16 +38,30 @@ def parse(text: str) -> List[Dict[str, Any]]:
         if not start_match:
             break
 
-        tool_name = start_match.group(1)
-        content_start = start_match.end()
+        # After [TOOL_START], expect tool name on next line(s)
+        after_start = text[start_match.end():]
+        name_match = TOOL_NAME_RE.match(after_start.lstrip())
+        if not name_match:
+            # Not a valid tool block — skip past [TOOL_START]
+            pos = start_match.end()
+            continue
+
+        tool_name = name_match.group(1)
+        # Find the end of the tool name line to get content start
+        first_nl = after_start.find('\n')
+        if first_nl == -1:
+            # No newline after tool name — content starts right after name
+            content_start = start_match.end() + len(after_start)
+        else:
+            content_start = start_match.end() + first_nl + 1
 
         end_match = TOOL_END_RE.search(text, content_start)
         if not end_match:
-            content = text[content_start:content_start + 500].strip()
+            content = text[content_start:content_start + 8192].strip()
             end_pos = len(text)
             logger.warning(
                 f"Tool '{tool_name}' missing [TOOL_END] tag, "
-                f"truncating content to 500 chars"
+                f"truncating content to 8192 chars"
             )
         else:
             content = text[content_start:end_match.start()].strip()
@@ -52,51 +79,57 @@ def parse(text: str) -> List[Dict[str, Any]]:
 
 
 def _parse_params(content: str) -> Dict[str, str]:
-    """Parse key:value pairs from tool content.
+    """Parse [PARAM] name value blocks from content.
 
-    - key:value  (single line)
-    - key:       (multi-line until next key: or end)
-    - key:       (empty value)
-
-    Content >500 chars is likely prose, not params — truncate to limit damage.
+    Params are sequential:
+        [PARAM]
+        param_name
+        param_value
+        [PARAM]
+        next_name
+        next_value
     """
-    if len(content) > 500:
-        content = content[:500]
-        logger.debug(
-            "Truncating tool content to 500 chars "
-            "(likely prose, not params)"
-        )
-
     params = {}
-    current_key = None
-    current_value_lines = []
+    current_name = None
     lines = content.split('\n')
+    i = 0
 
-    for line in lines:
-        stripped = line.rstrip()
-        if not stripped:
-            if current_key is not None:
-                current_value_lines.append('')
-            continue
+    while i < len(lines):
+        line = lines[i].strip()
 
-        colon_idx = stripped.find(':')
-        if colon_idx > 0 and not stripped[0].isspace() and \
-           re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', stripped[:colon_idx]):
-            if current_key is not None:
-                params[current_key] = '\n'.join(current_value_lines).rstrip()
+        if line == '[PARAM]':
+            # Next non-empty line is the param name
+            i += 1
+            while i < len(lines) and not lines[i].strip():
+                i += 1
+            if i >= len(lines):
+                logger.warning("Unexpected end of content after [PARAM]")
+                break
+            current_name = lines[i].strip()
+            i += 1
+            # Next non-empty line is the param value
+            while i < len(lines) and not lines[i].strip():
+                i += 1
+            if i >= len(lines):
+                params[current_name] = ''
+                logger.warning(f"Param '{current_name}' has no value")
+                break
+            value = lines[i].strip()
+            # Collect continuation lines (non-empty, non-[PARAM] lines)
+            i += 1
+            while i < len(lines):
+                next_line = lines[i].strip()
+                if next_line == '[PARAM]':
+                    break
+                if next_line:
+                    value += '\n' + next_line
+                i += 1
+            params[current_name] = value
 
-            current_key = stripped[:colon_idx].strip()
-            value_part = stripped[colon_idx + 1:].strip()
-            current_value_lines = [value_part] if value_part else []
         else:
-            if current_key is not None:
-                current_value_lines.append(line)
-            else:
-                logger.debug(
-                    f"Skipping orphaned content: {stripped[:80]}"
-                )
-
-    if current_key is not None:
-        params[current_key] = '\n'.join(current_value_lines).rstrip()
+            # Skip orphaned lines outside [PARAM] blocks
+            if line:
+                logger.debug(f"Skipping orphaned content: {line[:80]}")
+            i += 1
 
     return params

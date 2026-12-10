@@ -167,7 +167,7 @@ class UpdateImpedimentTool(BaseTool):
     def execute(self, params: dict) -> ToolResult:
         content = params.get("content", "").strip()
         if not content:
-            return ToolResult(False, "", error="Content is required", summary="Failed to update impediment")
+            return ToolResult(False, "", error="Content is required — impediment cannot be empty", summary="Failed to update impediment")
         agent = getattr(self, '_agent', None)
         if agent and hasattr(agent, 'state'):
             agent.state.update_impediment(content)
