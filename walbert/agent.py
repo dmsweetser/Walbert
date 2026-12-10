@@ -462,6 +462,20 @@ class WalbertAgent:
                             self.logger.info(
                                 f"Skipping disabled tool: {tool_name}"
                             )
+                            # Feed back to LLM so it learns not to use disabled tools
+                            available = ", ".join(sorted(self.enabled_tool_names))
+                            messages.append({
+                                "role": "user",
+                                "content": (
+                                    f"Tool '{tool_name}' is DISABLED and was not executed. "
+                                    f"Available tools: {available}. "
+                                    f"Use only the available tools.\n"
+                                    f"Format:\n"
+                                    f"[TOOL:db_query]\n"
+                                    f"sql:SELECT * FROM items\n"
+                                    f"[TOOL_END]"
+                                ),
+                            })
                             continue
                         self.logger.info(
                             f"Executing tool: {tool_name} with params: {list(params.keys())}"
@@ -696,6 +710,20 @@ class WalbertAgent:
                             self.logger.info(
                                 f"Skipping disabled tool: {tool_name}"
                             )
+                            # Feed back to LLM so it learns not to use disabled tools
+                            available = ", ".join(sorted(self.enabled_tool_names))
+                            messages.append({
+                                "role": "user",
+                                "content": (
+                                    f"Tool '{tool_name}' is DISABLED and was not executed. "
+                                    f"Available tools: {available}. "
+                                    f"Use only the available tools.\n"
+                                    f"Format:\n"
+                                    f"[TOOL:db_query]\n"
+                                    f"sql:SELECT * FROM items\n"
+                                    f"[TOOL_END]"
+                                ),
+                            })
                             continue
                         self.logger.info(
                             f"Autonomous tool: {tool_name} with params: {list(params.keys())}"
