@@ -91,7 +91,7 @@ def print_welcome_message(agent):
     print()
     print("Commands:")
     print("  tool <name> on / off   — Enable or disable a specific tool")
-    print("  tool list              — List all tools and their state")
+    print("  tools                  — List all tools and their state")
     print("  peer on / off          — Enable or disable peer networking")
     print("  log on / off           — Show raw tool execution output")
     print("  help                   — Show this message")
@@ -120,7 +120,7 @@ def handle_commands(agent, user_input, input_queue):
         print_welcome_message(agent)
         return True
 
-    if cmd == 'tool':
+    if cmd == 'tools':
         # tool list
         if len(parts) == 1:
             print(f"\n{'Tool':25s} {'State':6s}  Description")
@@ -148,7 +148,7 @@ def handle_commands(agent, user_input, input_queue):
                 return True
 
         print(f"\nUsage: tool <name> on / off")
-        print(f"       tool list")
+        print(f"       tools (to list)")
         return True
 
     if cmd == 'peer':
