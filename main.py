@@ -120,6 +120,31 @@ def handle_commands(agent, user_input, input_queue):
         print_welcome_message(agent)
         return True
 
+    if cmd == 'tool':
+        # tool <name> on / off
+        if len(parts) == 3 and parts[2] in ('on', 'off'):
+            tool_name = parts[1]
+            enabled = parts[2] == 'on'
+            if tool_name in agent.tool_states:
+                agent.tool_states[tool_name] = enabled
+                action = "enabled" if enabled else "disabled"
+                print(f"\nTool '{tool_name}' {action}.")
+                return True
+            else:
+                # Check if it exists in the registry as a custom tool
+                if agent.tools.get_tool(tool_name):
+                    agent.tool_states[tool_name] = enabled
+                    action = "enabled" if enabled else "disabled"
+                    print(f"\nTool '{tool_name}' {action}.")
+                    return True
+                print(f"\nUnknown tool: {tool_name}")
+                print(f"Available: {', '.join(sorted(agent.tool_states.keys()))}")
+                return True
+
+        print(f"\nUsage: tool <name> on / off")
+        print(f"       tools (to list)")
+        return True
+
     if cmd == 'tools':
         # Sync with registry first (pick up any new custom tools)
         agent.sync_tool_states()
@@ -258,42 +283,62 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
 
                 # --- Waiting for user ---
                 if agent.waiting_for_user:
-                    if items is not None:
-                        msg_type, msg = items
-                        agent.waiting_for_user = False
-                        if msg_type == "exit":
-                            agent.end_conversation()
-                            return
-                        if msg_type == "user_input":
-                            if msg == last_user_input:
-                                print(f"\n>>> ", end="", flush=True)
-                                agent.waiting_for_user = False
-                                continue
-                            last_user_input = msg
-                            agent.state.append_block("user_input", msg)
-                            response = agent._generate_response(msg, interrupt_event)
+                    # Check input.txt first (console writes here)
+                    if user_input is not None:
+                        if user_input == last_user_input:
+                            print(f"\n>>> ", end="", flush=True)
+                        else:
+                            last_user_input = user_input
+                            agent.state.append_block("user_input", user_input)
+                            response = agent._generate_response(user_input, interrupt_event)
                             print()
                             if response:
                                 print(response)
                             print(f"\n>>> ", end="", flush=True)
                     else:
-                        msg_type, msg = input_queue.get()
-                        agent.waiting_for_user = False
-                        if msg_type == "exit":
-                            agent.end_conversation()
-                            return
-                        if msg_type == "user_input":
-                            if msg == last_user_input:
+                        # Try input_queue (for exit command) with short timeout
+                        if items is not None:
+                            msg_type, msg = items
+                            agent.waiting_for_user = False
+                            if msg_type == "exit":
+                                agent.end_conversation()
+                                return
+                            if msg_type == "user_input":
+                                if msg == last_user_input:
+                                    print(f"\n>>> ", end="", flush=True)
+                                    agent.waiting_for_user = False
+                                    continue
+                                last_user_input = msg
+                                agent.state.append_block("user_input", msg)
+                                response = agent._generate_response(msg, interrupt_event)
+                                print()
+                                if response:
+                                    print(response)
                                 print(f"\n>>> ", end="", flush=True)
+                        else:
+                            # Block waiting for input_queue with short timeout
+                            # (console writes to input.txt which is checked next cycle)
+                            try:
+                                msg_type, msg = input_queue.get(timeout=1)
                                 agent.waiting_for_user = False
-                                continue
-                            last_user_input = msg
-                            agent.state.append_block("user_input", msg)
-                            response = agent._generate_response(msg, interrupt_event)
-                            print()
-                            if response:
-                                print(response)
-                            print(f"\n>>> ", end="", flush=True)
+                                if msg_type == "exit":
+                                    agent.end_conversation()
+                                    return
+                                if msg_type == "user_input":
+                                    if msg == last_user_input:
+                                        print(f"\n>>> ", end="", flush=True)
+                                        agent.waiting_for_user = False
+                                        continue
+                                    last_user_input = msg
+                                    agent.state.append_block("user_input", msg)
+                                    response = agent._generate_response(msg, interrupt_event)
+                                    print()
+                                    if response:
+                                        print(response)
+                                    print(f"\n>>> ", end="", flush=True)
+                            except queue.Empty:
+                                # No queue item, loop back to check input.txt
+                                pass
 
                 else:
                     # --- Autonomous mode: continuous loop ---
