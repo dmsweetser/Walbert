@@ -273,7 +273,9 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     agent.state.append_block("user_input", msg)
                     response = agent._generate_response(msg, interrupt_event)
                     print()
-                    if response:
+                    # _generate_response already prints respond_to_user content
+                    # Only print raw model_response if it's actual prose (not tool blocks)
+                    if response and not response.strip().startswith('['):
                         print(response)
                     # After processing user input, briefly pause before autonomous
                     # to avoid re-processing the same input immediately
@@ -292,7 +294,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             agent.state.append_block("user_input", user_input)
                             response = agent._generate_response(user_input, interrupt_event)
                             print()
-                            if response:
+                            if response and not response.strip().startswith('['):
                                 print(response)
                             print(f"\n>>> ", end="", flush=True)
                     else:
@@ -312,7 +314,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                 agent.state.append_block("user_input", msg)
                                 response = agent._generate_response(msg, interrupt_event)
                                 print()
-                                if response:
+                                if response and not response.strip().startswith('['):
                                     print(response)
                                 print(f"\n>>> ", end="", flush=True)
                         else:
@@ -333,7 +335,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                     agent.state.append_block("user_input", msg)
                                     response = agent._generate_response(msg, interrupt_event)
                                     print()
-                                    if response:
+                                    if response and not response.strip().startswith('['):
                                         print(response)
                                     print(f"\n>>> ", end="", flush=True)
                             except queue.Empty:

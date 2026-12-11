@@ -346,6 +346,7 @@ class WalbertAgent:
         total_tool_calls = 0
         final_summary = ""
         loop_detected = False
+        model_response = ""
 
         while total_tool_calls < max_steps:
             if interrupt_event and interrupt_event.is_set():
@@ -522,6 +523,14 @@ class WalbertAgent:
                                 final_summary = model_response
                                 break
 
+                        # Print respond_to_user content directly to console
+                        if tool_name == "respond_to_user" and result.get("success"):
+                            display = result.get("display_to_user", False)
+                            if display:
+                                print(f"\n{result.get('content', '')}")
+                            else:
+                                print(f"\n[Responded to user: {result.get('content', '')[:200]}]")
+
                     if self.waiting_for_user:
                         break
                 else:
@@ -547,7 +556,7 @@ class WalbertAgent:
             return "Loop detected. Please provide new instructions."
 
         self.waiting_for_user = True
-        return model_response if 'model_response' in dir() else ""
+        return model_response if 'model_response' in dir() and model_response else ""
 
     def _generate_autonomous(
         self, last_user_input: str, interrupt_event
@@ -574,6 +583,7 @@ class WalbertAgent:
         step = 0
         total_tool_calls = 0
         loop_detected = False
+        model_response = ""
 
         while total_tool_calls < max_steps:
             if interrupt_event and interrupt_event.is_set():
@@ -725,6 +735,14 @@ class WalbertAgent:
                                 print(f"\n{question}")
                                 self.waiting_for_user = True
                                 break
+
+                        # Print respond_to_user content directly to console
+                        if tool_name == "respond_to_user" and result.get("success"):
+                            display = result.get("display_to_user", False)
+                            if display:
+                                print(f"\n{result.get('content', '')}")
+                            else:
+                                print(f"\n[Responded to user: {result.get('content', '')[:200]}]")
                 else:
                     stripped = model_response.strip()
                     if stripped and not stripped.startswith('['):

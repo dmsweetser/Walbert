@@ -17,14 +17,17 @@ class ToolResult:
     - error: error message if failed
     - file_paths: list of file paths the tool operated on
     - summary: brief summary for the LLM context
+    - display_to_user: if True, the content should be printed to the console
     """
     def __init__(self, success: bool, content: str, error: str = "",
-                 file_paths: Optional[List[str]] = None, summary: str = ""):
+                 file_paths: Optional[List[str]] = None, summary: str = "",
+                 display_to_user: bool = False):
         self.success = success
         self.content = content
         self.error = error
         self.file_paths = file_paths if file_paths is not None else []
         self.summary = summary
+        self.display_to_user = display_to_user
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dict for JSON serialization."""
@@ -34,6 +37,7 @@ class ToolResult:
             "error": self.error,
             "file_paths": self.file_paths,
             "summary": self.summary,
+            "display_to_user": self.display_to_user,
         }
 
     def __repr__(self):

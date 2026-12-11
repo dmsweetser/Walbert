@@ -24,11 +24,12 @@ class RespondToUserTool(BaseTool):
             message = params.get("message", "")
             return ToolResult(
                 True,
-                f"Message communicated to user: {message[:200]}...",
+                message,
                 summary=f"Responded to user: {message[:100]}",
+                display_to_user=True,
             )
         except Exception as e:
-            return ToolResult(False, "", error=str(e), summary="Failed to respond to user")
+            return ToolResult(False, "", error=str(e), summary="Failed to respond to user", display_to_user=False)
 
 
 class RequestUserInputTool(BaseTool):
@@ -56,9 +57,10 @@ class RequestUserInputTool(BaseTool):
                 True,
                 f"Question sent to user: {question}",
                 summary=f"[WAITING_FOR_INPUT] {question}",
+                display_to_user=False,
             )
         except Exception as e:
-            return ToolResult(False, "", error=str(e), summary="Failed to request user input")
+            return ToolResult(False, "", error=str(e), summary="Failed to request user input", display_to_user=False)
 
 
 class TaskCompletedTool(BaseTool):

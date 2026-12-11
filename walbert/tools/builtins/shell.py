@@ -155,6 +155,7 @@ class CreateTool(BaseTool):
     }
 
     def execute(self, params: dict) -> ToolResult:
+        import uuid
         try:
             params_json = json.loads(params["parameters_json"])
         except json.JSONDecodeError as e:
@@ -279,8 +280,10 @@ class DbQueryTool(BaseTool):
     def execute(self, params: dict) -> ToolResult:
         import sqlite3
         db_path = params.get("db_path", "instance/walbert.db")
+        if "sql" not in params or not params.get("sql", "").strip():
+            return ToolResult(False, "", error="Required parameter 'sql' is missing or empty")
         sql = params["sql"]
-        if not sql:
+        if not sql.strip():
             return ToolResult(False, "", error="No SQL provided")
 
         try:
@@ -331,8 +334,6 @@ class DbQueryTool(BaseTool):
 # ===================================================================
 # Registry helpers (used by dynamic tools)
 # ===================================================================
-
-import uuid  # for CreateTool
 
 
 def _get_registry_path() -> str:
