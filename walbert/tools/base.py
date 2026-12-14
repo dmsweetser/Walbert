@@ -58,7 +58,7 @@ class BaseTool:
     """
     name: str = ""
     description: str = ""
-    parameters: Dict[str, str] = {}
+    parameters: Dict[str, Any] = {}
 
     def __init__(self, root_dir: str = ""):
         self.root_dir = root_dir
