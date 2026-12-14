@@ -54,7 +54,7 @@ class ToolExecutor:
         """Execute a tool by name with parameters.
 
         Returns:
-            Dict with 'success', 'result', 'error', 'file_paths', 'summary' keys.
+            Dict with 'success', 'content', 'error', 'file_paths', 'summary' keys.
         """
         tool = self.registry.get_tool(tool_name)
         if not tool:
@@ -62,7 +62,7 @@ class ToolExecutor:
             logger.warning(f"Unknown tool: {tool_name}. Available: {available}")
             return {
                 "success": False,
-                "result": "",
+                "content": "",
                 "error": f"Unknown tool: {tool_name}. Available: {', '.join(available[:10])}",
                 "file_paths": [],
                 "summary": "",
@@ -74,7 +74,7 @@ class ToolExecutor:
             if not isinstance(result, ToolResult):
                 return {
                     "success": False,
-                    "result": "",
+                    "content": "",
                     "error": f"Tool returned non-ToolResult: {type(result)}",
                     "file_paths": [],
                     "summary": "",

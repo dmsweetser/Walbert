@@ -153,9 +153,9 @@ class CreateTool(BaseTool):
         "parameters_json": {"type": "string", "description": "JSON object defining parameters", "required": True},
         "handler_code": {"type": "string", "description": "Python function that implements the tool", "required": True}
     }
-
     def execute(self, params: dict) -> ToolResult:
         import uuid
+        import datetime
         try:
             params_json = json.loads(params["parameters_json"])
         except json.JSONDecodeError as e:
@@ -175,7 +175,8 @@ class CreateTool(BaseTool):
             return ToolResult(False, "", error=f"Tool name '{tool_name}' is reserved")
 
         # Create the pending tool entry
-        instance_dir = os.path.join(os.path.dirname(_get_registry_path()), "instance")
+        registry_path = _get_registry_path()
+        instance_dir = os.path.dirname(registry_path)
         pending_file = os.path.join(instance_dir, "pending_tools.json")
         os.makedirs(instance_dir, exist_ok=True)
 
@@ -195,7 +196,7 @@ class CreateTool(BaseTool):
             "parameters": params_json,
             "code": params["handler_code"],
             "status": "pending",
-            "created_at": __import__('datetime').datetime.now().isoformat()
+            "created_at": datetime.datetime.now().isoformat()
         }
         pending_tools.append(entry)
         with open(pending_file, 'w') as f:
