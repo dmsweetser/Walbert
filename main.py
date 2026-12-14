@@ -22,54 +22,59 @@ logger = logging.getLogger('walbert')
 
 
 def load_config() -> Config:
-    """Load system configuration"""
+    """Load system configuration from instance/config.json"""
     try:
         with open('instance/config.json', 'r') as f:
             config_data = json.load(f)
-            model_configs = {
-                'model': ModelConfig(
-                    model_path=config_data['model_configs']['model']['model_path'],
-                    context_size=config_data['model_configs']['model']['context_size'],
-                    output_tokens=config_data['model_configs']['model']['output_tokens'],
-                    temperature=config_data['model_configs']['model']['temperature'],
-                    top_p=config_data['model_configs']['model']['top_p'],
-                    top_k=config_data['model_configs']['model']['top_k'],
-                    min_p=config_data['model_configs']['model']['min_p']
-                )
-            }
-            return Config(
-                model_configs=model_configs,
-                llama_binary_path=config_data['llama_binary_path'],
-                mmproj_path=config_data.get('mmproj_path', ""),
-                log_level=config_data.get('log_level', "INFO"),
-                server_port=config_data.get('server_port', 8090),
-                server_startup_timeout=config_data.get('server_startup_timeout', 60),
-                python_execution_timeout=config_data.get('python_execution_timeout', 60),
-                bash_execution_timeout=config_data.get('bash_execution_timeout', 60),
-                autonomous_operation_timeout=config_data.get('autonomous_operation_timeout', 600),
-                walbert_port=config_data.get('walbert_port', 8091),
-                udp_port=config_data.get('udp_port', 9999),
-                be_presbyterian=bool(config_data.get('be_presbyterian', True)),
-                peer_communication_enabled=bool(config_data.get('peer_communication_enabled', False)),
-                user_input_timeout=int(config_data.get('user_input_timeout', 60)),
-                database_path=config_data.get('database_path', 'instance/walbert.db'),
-                max_context_tokens=int(config_data.get("max_context_tokens", 4096)),
-                max_output_tokens=int(config_data.get("max_output_tokens", 0)),
-                max_tool_result_length=int(config_data.get('max_tool_result_length', 10000)),
-                max_steps=int(config_data.get('max_steps', 20)),
-                custom_endpoint_url=config_data.get('custom_endpoint_url', ''),
-                custom_api_key=config_data.get('custom_api_key', ''),
-                custom_model_name=config_data.get('custom_model_name', ''),
-                custom_verify_ssl=config_data.get('custom_verify_ssl', True),
-                timeout=int(config_data.get('timeout', 7200)),
-                )
+
+        # 1. Load ModelConfig from nested structure
+        model_data = config_data.get('model_configs', {}).get('model', {})
+        model_configs = {
+            'model': ModelConfig(
+                model_path=model_data.get('model_path', ''),
+                context_size=model_data.get('context_size', 4096),
+                output_tokens=model_data.get('output_tokens', 0),
+                temperature=model_data.get('temperature', 0.0),
+                top_p=model_data.get('top_p', 1.0),
+                top_k=model_data.get('top_k', 50),
+                min_p=model_data.get('min_p', 0.0)
+            )
+        }
+
+        # 2. Load main Config object, using defaults from Config class where possible
+        return Config(
+            model_configs=model_configs,
+            mmproj_path=config_data.get('mmproj_path', ""),
+            log_level=config_data.get('log_level', "DEBUG"),
+            server_port=config_data.get('server_port', 8090),
+            server_startup_timeout=config_data.get('server_startup_timeout', 600),
+            python_execution_timeout=config_data.get('python_execution_timeout', 60),
+            bash_execution_timeout=config_data.get('bash_execution_timeout', 60),
+            autonomous_operation_timeout=config_data.get('autonomous_operation_timeout', 600),
+            walbert_port=config_data.get('walbert_port', 8091),
+            udp_port=config_data.get('udp_port', 9999),
+            be_presbyterian=config_data.get('be_presbyterian', True),
+            peer_communication_enabled=config_data.get('peer_communication_enabled', False),
+            user_input_timeout=config_data.get('user_input_timeout', 60),
+            database_path=config_data.get('database_path', 'instance/walbert.db'),
+            llama_binary_path=config_data.get('llama_binary_path', 'llama-server'),
+            max_context_tokens=config_data.get("max_context_tokens", 4096),
+            max_output_tokens=config_data.get("max_output_tokens", 0),
+            max_tool_result_length=config_data.get('max_tool_result_length', 10000),
+            max_steps=config_data.get('max_steps', 20),
+            custom_endpoint_url=config_data.get('custom_endpoint_url', ''),
+            custom_api_key=config_data.get('custom_api_key', ''),
+            custom_model_name=config_data.get('custom_model_name', ''),
+            custom_verify_ssl=config_data.get('custom_verify_ssl', True),
+            timeout=config_data.get('timeout', 7200)
+        )
     except FileNotFoundError:
-        logger.error("instance/config.json not found")
-        sys.exit(1)
+        logger.error("instance/config.json not found. Using default configuration.")
+        # Fallback: If config file is missing, return Config with all defaults
+        return Config()
     except Exception as e:
         logger.error(f"Error loading config: {e}")
         sys.exit(1)
-
 
 def print_welcome_message(agent):
     print(r"""
