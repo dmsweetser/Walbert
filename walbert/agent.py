@@ -201,11 +201,17 @@ class WalbertAgent:
         # LLM client with retry, jitter, context trimming
         max_context = self.config.model_configs["model"].context_size
         max_output = self.config.model_configs["model"].output_tokens
+        # Build endpoint URL from config or use default
+        if hasattr(self.config, 'custom_endpoint_url') and self.config.custom_endpoint_url:
+            endpoint = self.config.custom_endpoint_url
+        else:
+            endpoint = f"http://127.0.0.1:{self.config.server_port}/v1/chat/completions"
         self.llm_client = LLMClient(
             max_context_tokens=self.config.max_context_tokens,
             max_output_tokens=max_output,
             max_tool_result_length=getattr(self.config, "max_tool_result_length", 10000),
             audit_dir=self.audit_dir,
+            endpoint=endpoint,
         )
 
     def start_conversation(self):

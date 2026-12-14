@@ -84,9 +84,6 @@ class LlamaServerManager:
 
         # Create a log file for stderr to capture errors
         error_log_path = os.path.join(os.path.dirname(self.model_path), "llama_server_error.log")
-        
-        # We use a context manager or just open it. Since it's a background process, 
-        # we'll open it in append mode.
         error_log = open(error_log_path, "a")
 
         self.server_proc = subprocess.Popen(
@@ -95,6 +92,7 @@ class LlamaServerManager:
             stderr=error_log,
             start_new_session=True,  # Detach from parent
         )
+        self._error_log = error_log  # Keep reference to close later
 
         # Wait for server to be ready
         if not self._wait_for_ready(self.config.server_startup_timeout):
@@ -216,6 +214,13 @@ class LlamaServerManager:
 
     def shutdown(self):
         """Stop the llama-server background process."""
+        # Close the error log file if it was opened
+        if hasattr(self, '_error_log') and self._error_log:
+            try:
+                self._error_log.close()
+            except Exception:
+                pass
+
         if self.server_proc and self.server_proc.poll() is None:
             logger.info("Stopping llama-server...")
             try:

@@ -19,6 +19,7 @@ ENDPOINT = "http://127.0.0.1:8090/v1/chat/completions"
 DEFAULT_MODEL = "default"
 
 
+
 def estimate_tokens(text: str) -> int:
     """Rough token estimate: ~4 chars per token for English/code."""
     return max(1, len(text) // 4)
@@ -93,11 +94,13 @@ class LLMClient:
         max_output_tokens: int = 0,
         max_tool_result_length: int = 10000,
         audit_dir: Optional[str] = None,
+        endpoint: str = "",
     ):
         self._max_context_tokens = max_context_tokens
         self._max_output_tokens = max_output_tokens
         self._max_tool_result_length = max_tool_result_length
         self._audit_dir = audit_dir
+        self._endpoint = endpoint or ENDPOINT
         if self._audit_dir:
             os.makedirs(self._audit_dir, exist_ok=True)
 
@@ -168,7 +171,7 @@ class LLMClient:
                 "step": step,
                 "timestamp": time.time(),
                 "model": DEFAULT_MODEL,
-                "endpoint": ENDPOINT,
+                "endpoint": self._endpoint,
                 "message_count": len(openai_messages),
                 "messages": openai_messages,
             }
@@ -193,7 +196,7 @@ class LLMClient:
 
         # Send request
         req = urllib.request.Request(
-            ENDPOINT,
+            self._endpoint,
             data=data,
             headers=headers,
             method="POST",
