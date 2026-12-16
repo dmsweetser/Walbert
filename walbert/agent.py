@@ -303,7 +303,9 @@ class WalbertAgent:
         loop_detected = False
         model_response = ""
 
-        while total_tool_calls < max_steps:
+        steps_in_round = 0
+        while steps_in_round < max_steps and total_tool_calls < max_steps:
+            steps_in_round += 1
             if interrupt_event and interrupt_event.is_set():
                 interrupt_event.clear()
                 return ""
@@ -540,11 +542,12 @@ class WalbertAgent:
         loop_detected = False
         model_response = ""
 
-        while total_tool_calls < max_steps:
+        steps_in_round = 0
+        while steps_in_round < max_steps and total_tool_calls < max_steps:
+            steps_in_round += 1
             if interrupt_event and interrupt_event.is_set():
                 interrupt_event.clear()
                 return "Continue monitoring and processing."
-
             with self._lock:
                 self.step_counter += 1
                 step = self.step_counter
