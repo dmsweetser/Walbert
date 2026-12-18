@@ -460,12 +460,6 @@ def main():
                 # Not a command — write to input.txt for Walbert to process
                 with open('input.txt', 'w', encoding='utf-8') as f:
                     f.write(stripped)
-        else:
-            # Non-interactive: just keep the process alive and poll input.txt
-            # The autonomous loop will pick up input.txt directly
-            while True:
-                time.sleep(1)
-
     except KeyboardInterrupt:
         pass
     finally:
