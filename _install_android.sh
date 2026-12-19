@@ -2,12 +2,14 @@
 # ============================================================================
 # Walbert — Android Installer (Termux / aarch64)
 # ============================================================================
-# Downloads pre-built llama.cpp release and the Ministral 3B Unsloth model,
+# Downloads pre-built llama.cpp release and the Gemma-4-E2B-it model,
 # creates a Python virtual environment, and installs Python dependencies.
 # Walbert manages the llama-server process at runtime.
 #
-# Model: Ministral-3-3B-Instruct-2512 (Unsloth Q4_K_M quant)
-# Context: 4096 tokens | n_predict: 2048
+# Model: Gemma-4-E2B-it (Unsloth Q4_K_M quant)
+# Context: 131072 tokens | n_predict: -1 (unlimited)
+# Temp: 1.0 | Top-p: 0.95 | Top-k: 64
+# Batch: 256 | Ubatch: 256 | Cache: q4_0
 # GPU: Vulkan (if available), otherwise CPU
 #
 # Usage:
@@ -64,20 +66,36 @@ install_llamacpp() {
 }
 
 download_model() {
-  local file="Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
-  local url="https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/$file"
-  mkdir -p "$MODEL_DIR"
-  local path="$MODEL_DIR/$file"
-  if [[ -s "$path" ]]; then
-    log "Model already present: $file"
-    return 0
+  local dir="$MODEL_DIR/Gemma-4-E2B-it"
+  mkdir -p "$dir"
+  local model_file="gemma-4-E2B-it-Q4_K_M.gguf"
+  local mmproj_file="mmproj-F16.gguf"
+  local model_url="https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/$model_file"
+  local mmproj_url="https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/$mmproj_file"
+  local model_path="$dir/$model_file"
+  local mmproj_path="$dir/$mmproj_file"
+
+  if [[ -s "$model_path" ]]; then
+    log "Model already present: $model_file"
+  else
+    log "Downloading $model_file..."
+    if ! curl -fSL -C - ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$model_path" "$model_url"; then
+      warn "Model download failed."
+      return 1
+    fi
+    log "Model downloaded: $(du -sh "$model_path" | cut -f1)"
   fi
-  log "Downloading $file..."
-  if ! curl -fSL -C - ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$path" "$url"; then
-    warn "Model download failed."
-    return 1
+
+  if [[ -s "$mmproj_path" ]]; then
+    log "mmproj already present: $mmproj_file"
+  else
+    log "Downloading $mmproj_file..."
+    if ! curl -fSL -C - ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$mmproj_path" "$mmproj_url"; then
+      warn "mmproj download failed."
+      return 1
+    fi
+    log "mmproj downloaded: $(du -sh "$mmproj_path" | cut -f1)"
   fi
-  log "Model downloaded: $(du -sh "$path" | cut -f1)"
 }
 
 install_venv() {
@@ -99,18 +117,23 @@ import json
 config = {
     'model_configs': {
         'model': {
-            'model_path': 'instance/models/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf',
-            'context_size': 4096,
-            'output_tokens': 2048,
-            'temperature': 0.3,
-            'top_p': 0.9,
-            'top_k': 20,
-            'min_p': 0.05
+            'model_path': 'instance/models/Gemma-4-E2B-it/gemma-4-E2B-it-Q4_K_M.gguf',
+            'context_size': 131072,
+            'output_tokens': -1,
+            'temperature': 1.0,
+            'top_p': 0.95,
+            'top_k': 64,
+            'min_p': 0.0,
+            'batch_size': 256,
+            'ubatch_size': 256,
+            'cache_type_k': 'q4_0',
+            'cache_type_v': 'q4_0'
         }
     },
+    'mmproj_path': 'instance/models/Gemma-4-E2B-it/mmproj-F16.gguf',
     'llama_binary_path': 'instance/llama.cpp/llama-server',
     'server_port': $PORT,
-    'server_startup_timeout': 60,
+    'server_startup_timeout': 600,
     'log_level': 'INFO',
     'python_execution_timeout': 60,
     'bash_execution_timeout': 60,
@@ -121,15 +144,28 @@ config = {
     'peer_communication_enabled': False,
     'user_input_timeout': 60,
     'database_path': 'instance/walbert.db',
-    'max_context_tokens': 0,
-    'max_output_tokens': 0,
+    'max_context_tokens': 32000,
+    'max_output_tokens': 8192,
     'max_tool_result_length': 10000,
-    'max_steps': 50,
+    'max_steps': 200,
     'custom_endpoint_url': '',
     'custom_api_key': '',
     'custom_model_name': '',
     'custom_verify_ssl': True,
-    'timeout': 7200
+    'timeout': 7200,
+    'safe_mode': False,
+    'autonomous': {
+        'loop_delay': 10,
+        'max_steps_per_call': 200,
+        'max_global_steps': 500,
+        'max_wall_clock_minutes': 30,
+        'idle_exploration': True,
+        'reflection_interval': 10,
+        'temperature': 0.7,
+        'safe_mode': False,
+        'shell_command_whitelist': [],
+        'shell_command_blacklist': []
+    }
 }
 with open('$WORKDIR/instance/config.json', 'w') as f:
     json.dump(config, f, indent=2)
@@ -143,7 +179,7 @@ install_venv
 write_config
 log ""
 log "Installation complete."
-log "  Model: $MODEL_DIR/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
+log "  Model: $MODEL_DIR/Gemma-4-E2B-it/gemma-4-E2B-it-Q4_K_M.gguf"
 log "  Server: $LLAMACPP_DIR/llama-server"
 log "  Python venv: $VENV_DIR"
 log ""
