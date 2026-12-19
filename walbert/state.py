@@ -130,7 +130,7 @@ Rules:
 ---
 CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just JSON objects like {{"tool": "...", ...}}.
 ---
-        """.format(machine_details=self._get_machine_details())
+        """
 
         if self.config.be_presbyterian:
             base_prompt = base_prompt.replace(
