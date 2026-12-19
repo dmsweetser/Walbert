@@ -126,6 +126,7 @@ Rules:
 - Use `list_directory` to list directory contents with sizes
 - Use `grep_code` to search file contents for patterns
 - Use `search_files` to find files by name pattern
+- If a tool is disabled, you will see a HISTORY block saying so. Use a different tool or enable it via the user.
 
 ---
 CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just JSON objects like {{"tool": "...", ...}}.

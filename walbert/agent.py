@@ -65,10 +65,6 @@ class WalbertAgent:
     def enabled_tool_names(self):
         """Return names of tools that are currently enabled."""
         names = [name for name, on in self.tool_states.items() if on]
-        if hasattr(self, 'tools') and self.tools:
-            for name in self.tools._tools:
-                if name not in self.tool_states:
-                    names.append(name)
         return names
 
     def sync_tool_states(self):
@@ -314,12 +310,12 @@ class WalbertAgent:
             max_tokens=self.config.model_configs["model"].context_size,
             user_input=None,
             peers=peers,
-            tools_enabled=bool(self.enabled_tool_names),
+            tools_enabled=True,
             tool_definitions=self.tools.to_prompt_format(
                 set(self.enabled_tool_names)
             )
             if self.enabled_tool_names
-            else "",
+            else self.tools.to_prompt_format(set(self.tool_states.keys())),
         )
         messages = [{"role": "system", "content": prompt}]
         if user_input:
@@ -379,6 +375,11 @@ class WalbertAgent:
 
             if not self.tool_states.get(tool_name, False):
                 self.logger.info(f"Skipping disabled tool: {tool_name}")
+                # Feed back to LLM so it knows to use a different approach
+                self.state.append_block(
+                    "tool_disabled",
+                    f"Tool '{tool_name}' is disabled. Use a different tool or enable it with 'tool <name> on'."
+                )
                 continue
 
             # (Change #4) Track global step counter
@@ -649,36 +650,32 @@ class WalbertAgent:
                 break
 
             # Parse and execute tool calls
-            if self.enabled_tool_names:
-                tool_blocks = parse_tool_calls(model_response)
-                if tool_blocks:
-                    tc_count, final_summary, waiting_for_user, loop_detected = self._execute_tool_blocks(
-                        tool_blocks, messages, is_autonomous=False
-                    )
-                    total_tool_calls += tc_count
-                    if waiting_for_user:
-                        break
-                    if loop_detected:
-                        break
-                else:
-                    # No tool calls found — inject format reminder
-                    stripped = model_response.strip()
-                    if stripped and not stripped.startswith('{'):
-                        self.logger.warning(
-                            f"No tool calls in response (step {step}). "
-                            f"Response preview: {model_response[:200]}"
-                        )
-                        messages.append({
-                            "role": "user",
-                            "content": (
-                                "Your response did not include a tool call. You MUST use a tool call to take action.\n\n"
-                                f"Format:\n{self._format_tool_example()}"
-                                "Do NOT output prose, markdown, or code blocks."
-                            ),
-                        })
+            tool_blocks = parse_tool_calls(model_response)
+            if tool_blocks:
+                tc_count, final_summary, waiting_for_user, loop_detected = self._execute_tool_blocks(
+                    tool_blocks, messages, is_autonomous=False
+                )
+                total_tool_calls += tc_count
+                if waiting_for_user:
+                    break
+                if loop_detected:
+                    break
             else:
-                self.waiting_for_user = True
-                return model_response
+                # No tool calls found — inject format reminder
+                stripped = model_response.strip()
+                if stripped and not stripped.startswith('{'):
+                    self.logger.warning(
+                        f"No tool calls in response (step {step}). "
+                        f"Response preview: {model_response[:200]}"
+                    )
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "Your response did not include a tool call. You MUST use a tool call to take action.\n\n"
+                            f"Format:\n{self._format_tool_example()}"
+                            "Do NOT output prose, markdown, or code blocks."
+                        ),
+                    })
 
         if loop_detected:
             return "Loop detected. Please provide new instructions."
@@ -793,32 +790,28 @@ class WalbertAgent:
                 break
 
             # Parse and execute tool calls
-            if self.enabled_tool_names:
-                tool_blocks = parse_tool_calls(model_response)
-                if tool_blocks:
-                    tc_count, final_summary, waiting_for_user, loop_detected = self._execute_tool_blocks(
-                        tool_blocks, messages, is_autonomous=True
-                    )
-                    total_tool_calls += tc_count
-                    if waiting_for_user:
-                        break
-                    if loop_detected:
-                        break
-                else:
-                    # No tool calls found
-                    stripped = model_response.strip()
-                    if stripped and not stripped.startswith('{'):
-                        messages.append({
-                            "role": "user",
-                            "content": (
-                                "Your response did not include a tool call. You MUST use a tool call.\n\n"
-                                f"Format:\n{self._format_tool_example()}"
-                                "Do NOT output prose, markdown, or code blocks."
-                            ),
-                        })
+            tool_blocks = parse_tool_calls(model_response)
+            if tool_blocks:
+                tc_count, final_summary, waiting_for_user, loop_detected = self._execute_tool_blocks(
+                    tool_blocks, messages, is_autonomous=True
+                )
+                total_tool_calls += tc_count
+                if waiting_for_user:
+                    break
+                if loop_detected:
+                    break
             else:
-                self.waiting_for_user = False
-                return "Continue monitoring and processing."
+                # No tool calls found
+                stripped = model_response.strip()
+                if stripped and not stripped.startswith('{'):
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "Your response did not include a tool call. You MUST use a tool call.\n\n"
+                            f"Format:\n{self._format_tool_example()}"
+                            "Do NOT output prose, markdown, or code blocks."
+                        ),
+                    })
 
         if loop_detected:
             return "Continue monitoring and processing."
