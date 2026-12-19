@@ -77,6 +77,8 @@ class WalbertAgent:
             return
         for name in self.tools._tools:
             if name not in self.tool_states:
+                # Only add tools not yet registered (newly created tools)
+                # Do NOT change defaults for known tools — they are set in __init__
                 self.tool_states[name] = True
 
     def __init__(self, config, model_manager=None, input_queue=None):
@@ -93,18 +95,36 @@ class WalbertAgent:
         self.input_queue = input_queue
 
         # Per-tool enable/disable state
+        # Destructive/privileged tools are OFF by default.
+        # Safe tools (communication, state, info) are ON by default.
         self.tool_states = {
+            # System — always ON (core agent coordination)
             "task_completed": True,
             "respond_to_user": True,
             "request_user_input": True,
+            # DB — write-capable but sandboxed to Walbert's own DB
             "db_query": True,
+            # File operations — destructive, OFF by default
+            "read_file": False,
+            "read_full_file": False,
+            "write_file": False,
+            "edit_file": False,
+            "delete_file": False,
+            "list_directory": False,
+            "grep_code": False,
+            "search_files": False,
+            # Execution — destructive, OFF by default
             "shell_run": False,
             "shell_script": False,
             "python_execute": False,
+            # Peer — OFF by default (network access)
             "peer_send": False,
+            # Tool creation — OFF by default (arbitrary code execution)
             "create_tool": False,
+            # Utility — OFF by default
             "list_tools": False,
             "get_tool": False,
+            # State updates — ON by default (self-knowledge, non-destructive)
             "update_self_awareness": True,
             "update_user_awareness": True,
             "update_user_directive": True,
@@ -357,7 +377,8 @@ class WalbertAgent:
                 tool_name, params = tc[0], tc[1]
                 rationale = None
 
-            if not self.tool_states.get(tool_name, True):
+            if not self.tool_states.get(tool_name, False):
+                self.logger.info(f"Skipping disabled tool: {tool_name}")
                 continue
 
             # (Change #4) Track global step counter
