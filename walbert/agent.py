@@ -259,7 +259,7 @@ class WalbertAgent:
         peers = self.comms.get_peer_list() if self.comms is not None else []
         prompt = self.state.get_prompt(
             max_tokens=self.config.model_configs["model"].context_size,
-            user_input=user_input,
+            user_input=None,
             peers=peers,
             tools_enabled=bool(self.enabled_tool_names),
             tool_definitions=self.tools.to_prompt_format(
@@ -268,9 +268,10 @@ class WalbertAgent:
             if self.enabled_tool_names
             else "",
         )
-        return [
-            {"role": "system", "content": prompt},
-        ]
+        messages = [{"role": "system", "content": prompt}]
+        if user_input:
+            messages.append({"role": "user", "content": user_input})
+        return messages
 
     def _format_tool_block(self, tool_name: str, params: Dict[str, str]) -> str:
         """Format a tool block for LLM feedback examples."""
