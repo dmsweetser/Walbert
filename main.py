@@ -109,8 +109,9 @@ def print_welcome_message(agent):
     print("Type a request and press Enter. Walbert will act on it autonomously.")
     print()
     print("Commands:")
-    print("  tool <name> on / off   — Enable or disable a specific tool")
     print("  tools                  — List all tools and their state")
+    print("  tools on / off         — Enable or disable ALL tools at once")
+    print("  tool <name> on / off   — Enable or disable a specific tool")
     print("  peer on / off          — Enable or disable peer networking")
     print("  log on / off           — Show raw tool execution output")
     print("  help                   — Show this message")
@@ -167,6 +168,19 @@ def handle_commands(agent, user_input, input_queue):
     if cmd == 'tools':
         # Sync with registry first (pick up any new custom tools)
         agent.sync_tool_states()
+        # 'tools on' — enable ALL tools
+        if len(parts) == 2 and parts[1] == 'on':
+            for name in agent.tool_states:
+                agent.tool_states[name] = True
+            print(f"\nAll tools enabled ({len(agent.tool_states)} total).")
+            return True
+        # 'tools off' — disable all except core coordination tools
+        if len(parts) == 2 and parts[1] == 'off':
+            core = {'task_completed', 'respond_to_user', 'request_user_input', 'db_query'}
+            for name in agent.tool_states:
+                agent.tool_states[name] = name in core
+            print(f"\nAll non-core tools disabled. Core tools (task_completed, respond_to_user, request_user_input, db_query) remain enabled.")
+            return True
         # tool list
         if len(parts) == 1:
             print(f"\n{'Tool':25s} {'State':6s}  Description")

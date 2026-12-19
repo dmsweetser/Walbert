@@ -523,6 +523,50 @@ class WalbertAgent:
                     ),
                 })
 
+        # Detect repetitive db_query loops (agent stuck querying same thing)
+        if not loop_detected and not waiting_for_user:
+            recent_blocks = self.state._recent_blocks[-15:]
+            db_blocks = [b for b in recent_blocks if b['type'].startswith('tool:db_query')]
+            if len(db_blocks) >= 5:
+                # Check if the queries are the same
+                db_sqls = []
+                for b in db_blocks:
+                    content = b['content']
+                    # Extract the SQL from the content
+                    import re
+                    m = re.search(r"sql.*?['\"]([^'\"]+)['\"]", content.replace('\n', ' '))
+                    if m:
+                        db_sqls.append(m.group(1).strip())
+                    else:
+                        # Try simpler extraction
+                        m2 = re.search(r"sql['\"]?:\s*['\"]([^'\"]+)['\"]", content.replace('\n', ' '))
+                        if m2:
+                            db_sqls.append(m2.group(1).strip())
+                        else:
+                            db_sqls.append(content[:100])
+
+                # Check if all SQL queries are the same (ignoring trailing semicolons)
+                normalized = [s.rstrip(';').strip().lower() for s in db_sqls]
+                if len(set(normalized)) == 1 and len(normalized) >= 5:
+                    loop_detected = True
+                    self.logger.warning(
+                        f"Repetitive db_query detected ({len(db_blocks)} identical queries). "
+                        f"Query: {db_sqls[0][:80]}"
+                    )
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"ERROR: You have executed the same database query '{db_sqls[0][:60]}...' {len(db_blocks)} times in a row. "
+                            f"The result has not changed — there is nothing new to learn from this query.\n\n"
+                            f"STOP querying the same thing. Instead:\n"
+                            f"- Try a DIFFERENT query (e.g., list tables, check schema, insert data)\n"
+                            f"- Use other tools to explore your environment\n"
+                            f"- Update your state with what you've already learned\n"
+                            f"- If you have no new actions, end this round with task_completed\n\n"
+                            f"Correct format:\n{self._format_tool_example()}"
+                        ),
+                    })
+
         # If no tool calls produced anything useful, inject format reminder
         if total_tool_calls == 0 and user_input_for_retry is None:
             pass  # Will be handled by the caller (no tool calls found)
