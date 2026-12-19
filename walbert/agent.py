@@ -353,7 +353,7 @@ class WalbertAgent:
             '}'
         )
 
-    def _execute_tool_blocks(self, tool_blocks, messages, is_autonomous=False):
+    def _execute_tool_blocks(self, tool_blocks, messages, is_autonomous=False, interrupt_event=None):
         """(Change #1, #6) Execute ALL tool calls from a single LLM response.
 
         Returns (total_tool_calls, final_summary, waiting_for_user, loop_detected).
@@ -367,6 +367,12 @@ class WalbertAgent:
         user_input_for_retry = None
 
         for tc in tool_blocks:
+            # Check for user interrupt between tool executions
+            if interrupt_event and interrupt_event.is_set():
+                interrupt_event.clear()
+                self.logger.info("Interrupted by user input during tool execution")
+                return total_tool_calls, "", True, False
+
             if len(tc) == 3:
                 tool_name, params, rationale = tc
             else:
@@ -721,7 +727,7 @@ class WalbertAgent:
             tool_blocks = parse_tool_calls(model_response)
             if tool_blocks:
                 tc_count, final_summary, waiting_for_user, loop_detected = self._execute_tool_blocks(
-                    tool_blocks, messages, is_autonomous=False
+                    tool_blocks, messages, is_autonomous=False, interrupt_event=interrupt_event
                 )
                 total_tool_calls += tc_count
                 if waiting_for_user:
@@ -863,7 +869,7 @@ class WalbertAgent:
             tool_blocks = parse_tool_calls(model_response)
             if tool_blocks:
                 tc_count, final_summary, waiting_for_user, loop_detected = self._execute_tool_blocks(
-                    tool_blocks, messages, is_autonomous=True
+                    tool_blocks, messages, is_autonomous=True, interrupt_event=interrupt_event
                 )
                 total_tool_calls += tc_count
                 if waiting_for_user:

@@ -271,9 +271,12 @@ class DbQueryTool(BaseTool):
     """Execute a SQL query against the Walbert SQLite database."""
     name = "db_query"
     description = (
-        "Execute a SQL query against the Walbert SQLite database. "
-        "Use SELECT to read data, INSERT to add records, CREATE TABLE to create new tables. "
-        "Always check the schema first with: PRAGMA table_info('table_name') or SELECT sql FROM sqlite_master WHERE type='table';"
+        "Execute ANY SQL query against the Walbert SQLite database. "
+        "You have FULL CONTROL: CREATE TABLE, ALTER TABLE, DROP TABLE, CREATE INDEX, "
+        "INSERT, UPDATE, DELETE, SELECT, PRAGMA, transactions (BEGIN/COMMIT/ROLLBACK). "
+        "Use this to manage your entire database — schema design, data entry, data queries, "
+        "data deletion, schema modifications. Always check schema first with PRAGMA table_info('table'). "
+        "Example: CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT, body TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)"
     )
     parameters: Dict[str, Any] = {
         "db_path": {"type": "string", "description": "Path to SQLite database (default: instance/walbert.db)", "required": False, "default": "instance/walbert.db"},

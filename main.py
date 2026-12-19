@@ -387,6 +387,37 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
 
                 else:
                     # --- Autonomous mode: continuous loop ---
+                    # Check for user input FIRST — it takes priority over autonomous mode
+                    if user_input is not None and user_input != last_user_input:
+                        last_user_input = user_input
+                        agent._log_block_received("user_input", user_input)
+                        agent.state.append_block("user_input", user_input)
+                        response = agent._generate_response(user_input, interrupt_event)
+                        print()
+                        if response and not response.strip().startswith('['):
+                            print(response)
+                        print(f"\n>>> ", end="", flush=True)
+                        continue
+
+                    # Also check input_queue for user_input messages during autonomous mode
+                    if items is not None:
+                        item = items
+                        if len(item) >= 2:
+                            msg_type, msg = item
+                        else:
+                            msg_type = item[0] if item else None
+                            msg = None
+                        if msg_type == "user_input" and msg != last_user_input:
+                            last_user_input = msg
+                            agent._log_block_received("user_input", msg)
+                            agent.state.append_block("user_input", msg)
+                            response = agent._generate_response(msg, interrupt_event)
+                            print()
+                            if response and not response.strip().startswith('['):
+                                print(response)
+                            print(f"\n>>> ", end="", flush=True)
+                            continue
+
                     if agent.comms is not None:
                         pending_msgs = agent.comms.get_pending_messages()
                         for msg in pending_msgs:
@@ -515,8 +546,13 @@ def main():
                     continue
 
                 # Not a command — write to input.txt for Walbert to process
+                # AND signal the interrupt event so the agent stops what it's doing
                 with open('input.txt', 'w', encoding='utf-8') as f:
                     f.write(stripped)
+                # Signal interrupt so the agent stops its current autonomous cycle
+                # and processes the new user input immediately
+                if interrupt_event:
+                    interrupt_event.set()
     except KeyboardInterrupt:
         pass
     finally:
