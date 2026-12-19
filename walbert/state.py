@@ -6,6 +6,7 @@ import json
 import os
 import time
 import logging
+import hashlib
 from typing import List, Dict, Any, Optional
 
 import platform
@@ -34,6 +35,9 @@ class AgentState:
         self._immediate_task_path = os.path.join(self._state_dir, "immediate_task.txt")
         self._ultimate_task_path = os.path.join(self._state_dir, "ultimate_task.txt")
         self._impediment_path = os.path.join(self._state_dir, "impediment.txt")
+
+        # Track last-updated timestamps for staleness detection (Change #28)
+        self._state_timestamps: Dict[str, float] = {}
 
         # Initialize in-memory state
         self._system_prompt: Optional[str] = None
@@ -207,6 +211,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         try:
             with open(self._self_awareness_path, 'w') as f:
                 f.write(self._self_awareness)
+            self._state_timestamps['self_awareness'] = time.time()
         except Exception as e:
             logger.error(f"Error saving self awareness: {e}")
 
@@ -239,6 +244,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         try:
             with open(self._user_awareness_path, 'w') as f:
                 f.write(self._user_awareness)
+            self._state_timestamps['user_awareness'] = time.time()
         except Exception as e:
             logger.error(f"Error saving user awareness: {e}")
 
@@ -246,6 +252,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         try:
             with open(self._user_directive_path, 'w') as f:
                 f.write(self._user_directive)
+            self._state_timestamps['user_directive'] = time.time()
         except Exception as e:
             logger.error(f"Error saving user directive: {e}")
 
@@ -286,6 +293,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         try:
             with open(self._immediate_task_path, 'w') as f:
                 f.write(self._immediate_task)
+            self._state_timestamps['immediate_task'] = time.time()
         except Exception as e:
             logger.error(f"Error saving immediate task: {e}")
 
@@ -306,6 +314,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         try:
             with open(self._ultimate_task_path, 'w') as f:
                 f.write(self._ultimate_task)
+            self._state_timestamps['ultimate_task'] = time.time()
         except Exception as e:
             logger.error(f"Error saving ultimate task: {e}")
 
@@ -326,6 +335,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         try:
             with open(self._impediment_path, 'w') as f:
                 f.write(self._impediment)
+            self._state_timestamps['impediment'] = time.time()
         except Exception as e:
             logger.error(f"Error saving impediment: {e}")
 
@@ -363,7 +373,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         base_prompt += f"## Current Ultimate Task\n{self._ultimate_task}\n\n"
         base_prompt += f"## Current Impediment\n{self._impediment}\n\n"
 
-        # Filter peer awareness to only include currently active peers
+        # Filter peer awareness to only include currently active peers (Change #30)
         active_peers_set = set(peers) if peers else set()
         filtered_peer_awareness = {ip: text for ip, text in self._peer_awareness.items() if ip in active_peers_set}
         base_prompt += f"## Current Peer Awareness\n{filtered_peer_awareness}\n\n"
@@ -480,9 +490,21 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         self._save_ultimate_task()
 
     def update_impediment(self, text: str) -> None:
+        # (Change #31) Don't update with identical content
+        if text.strip() == self._impediment.strip():
+            logger.info("Skipping impediment update: content unchanged")
+            return
         self._impediment = text
         self._save_impediment()
 
     def update_peer_awareness(self, peer_ip: str, text: str) -> None:
         self._peer_awareness[peer_ip] = text
         self._save_peer_awareness()
+
+    def get_state_staleness(self, max_age_seconds: int = 3600) -> Dict[str, bool]:
+        """(Change #28) Check which state blocks are stale (>max_age_seconds old)."""
+        stale = {}
+        now = time.time()
+        for key, ts in self._state_timestamps.items():
+            stale[key] = (now - ts) > max_age_seconds
+        return stale

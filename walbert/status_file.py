@@ -5,6 +5,7 @@ Provides crash-safe status file writes.
 
 import json
 import os
+import time
 import logging
 from typing import Any, Dict, Optional
 
@@ -42,7 +43,7 @@ def init_status_file(output_dir: str, job_id: str = "") -> None:
         {
             "status": "running",
             "step": 0,
-            "timestamp": __import__("time").time(),
+            "timestamp": time.time(),
             "job_id": job_id,
         },
     )
@@ -60,7 +61,7 @@ def update_status(
         current["status"] = status
     if step is not None:
         current["step"] = step
-    current["timestamp"] = __import__("time").time()
+    current["timestamp"] = time.time()
     if extra:
         current.update(extra)
     _write_status_file(output_dir, current)
@@ -113,3 +114,23 @@ def write_tool_call_file(output_dir: str, step_num: int, tool_name: str,
         os.replace(tmp_file, call_file)
     except Exception as e:
         logger.warning(f"Failed to write tool call file {call_file}: {e}")
+
+
+def write_status_json(output_dir: str, step: int, phase: str,
+                      tool: str = "", messages_in_context: int = 0,
+                      estimated_tokens: int = 0, recent_blocks: int = 0) -> None:
+    """(Change #50) Write a real-time status.json for monitoring.
+
+    Provides visibility into the agent's current state without reading logs.
+    """
+    status_data = {
+        "step": step,
+        "phase": phase,
+        "tool": tool,
+        "timestamp": time.time(),
+        "messages_in_context": messages_in_context,
+        "estimated_tokens": estimated_tokens,
+        "recent_blocks": recent_blocks,
+    }
+    _write_status_file(output_dir, status_data)
+
