@@ -15,7 +15,8 @@ import queue
 import time
 
 from walbert.agent import WalbertAgent
-from walbert.config import Config, AutonomousConfig, ModelConfig
+from walbert.config import Config, AutonomousConfig
+from walbert.model_config import ModelConfig
 
 logger = logging.getLogger('walbert')
 
