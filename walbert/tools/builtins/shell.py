@@ -41,7 +41,9 @@ class ShellRunTool(BaseTool):
     def execute(self, params: dict) -> ToolResult:
         try:
             timeout = int(params.get("timeout", "60")) if params.get("timeout") else 60
-            command = params["command"]
+            command = params.get("command", "").strip()
+            if not command:
+                return ToolResult(False, "", error="Required parameter 'command' is missing or empty")
 
             result = subprocess.run(
                 command,

@@ -19,6 +19,7 @@ import threading
 import time
 import queue
 import logging
+import re
 from typing import Dict, Any, Optional, List
 
 from walbert.config import Config
@@ -26,7 +27,7 @@ from walbert.model_config import ModelConfig
 from walbert.state import AgentState
 from walbert.comms import NetworkManager
 from walbert.tools.registry import ToolRegistry
-from walbert.tools.parser import parse as parse_tool_calls
+from walbert.tools.parser import parse as parse_tool_calls, is_done
 from walbert.tools.executor import ToolExecutor
 from walbert.models.manager import ModelManager
 from walbert.llm_client import LLMClient
@@ -97,9 +98,9 @@ class WalbertAgent:
             "respond_to_user": True,
             "request_user_input": True,
             "db_query": True,
-            "shell_run": False,
-            "shell_script": False,
-            "python_execute": False,
+            "shell_run": True,
+            "shell_script": True,
+            "python_execute": True,
             "peer_send": False,
             "create_tool": False,
             "list_tools": False,
@@ -158,7 +159,10 @@ class WalbertAgent:
         self.state.db = self.db
 
         max_result_len = getattr(self.config, "max_tool_result_length", 10000)
-        self.tool_executor = ToolExecutor(self.tools, max_result_length=max_result_len)
+        # Pass session_dir as output_dir for tool call audit files
+        output_dir = getattr(self, 'session_dir', '') or ''
+        self.tool_executor = ToolExecutor(self.tools, max_result_length=max_result_len,
+                                           output_dir=output_dir)
 
         # Wire up the comms manager for peer_send tool
         if self.comms is not None:
@@ -225,6 +229,7 @@ class WalbertAgent:
 
             with self._lock:
                 self.session_dir = session_dir
+                self.status_dir = session_dir
                 self._init_components()
                 self._init_ai_builder_patterns()
                 self.state.refresh_system_prompt()
@@ -274,14 +279,30 @@ class WalbertAgent:
         return messages
 
     def _format_tool_block(self, tool_name: str, params: Dict[str, str]) -> str:
-        """Format a tool block for LLM feedback examples."""
-        lines = ["[TOOL_START]", tool_name]
+        """Format a JSON tool call for LLM feedback examples."""
+        param_strs = []
         for pname, pval in params.items():
-            lines.append("[PARAM]")
-            lines.append(pname)
-            lines.append(pval)
-        lines.append("[TOOL_END]")
-        return "\n".join(lines)
+            # Escape quotes in values
+            escaped = pval.replace("\\", "\\\\").replace('"', '\\"')
+            param_strs.append(f'    "{pname}": "{escaped}"')
+        params_block = ",\n".join(param_strs)
+        return f'{{"tool": "{tool_name}",\n{params_block}\n}}'
+
+    def _format_tool_example(self) -> str:
+        """Return the canonical tool format example for the system prompt."""
+        return (
+            '{"tool": "shell_run",\n'
+            '    "command": "ls -la",\n'
+            '    "timeout": "60"\n'
+            '}\n\n'
+            '{"tool": "python_execute",\n'
+            '    "code": "print(\\"hello\\")",\n'
+            '    "timeout": "60"\n'
+            '}\n\n'
+            '{"tool": "task_completed",\n'
+            '    "summary": "One-line summary of what was accomplished."\n'
+            '}'
+        )
 
     def _generate_response(
         self, user_input: str, interrupt_event
@@ -290,14 +311,15 @@ class WalbertAgent:
 
         Multi-step agentic loop: LLM → parse → execute → repeat
         until task_completed, max_steps, or no tool calls.
+        Uses fresh-prompt pattern: rebuilds messages each iteration.
         """
         self.state.set_pending_peer_responses(self._pending_peer_responses)
 
-        max_steps = int(getattr(self.config, 'max_steps', 10))
-        runaway_threshold = 2000
+        max_steps = int(getattr(self.config, 'max_steps', 200))
+        runaway_threshold = 5000
         loop_threshold = 5
 
-        recent_responses = []
+        recent_tool_calls = []
         step = 0
         total_tool_calls = 0
         final_summary = ""
@@ -315,6 +337,7 @@ class WalbertAgent:
                 self.step_counter += 1
                 step = self.step_counter
 
+            # Fresh-prompt pattern: rebuild messages each iteration (Change #4)
             messages = self._build_messages(user_input)
             system_prompt = self.state.system_prompt
 
@@ -359,22 +382,22 @@ class WalbertAgent:
                 from walbert.status_file import write_step_file
                 write_step_file(self.status_dir, step, step_data)
 
-            # Runaway response guard
-            has_tool_marker = '[TOOL_START]' in model_response
-            if not has_tool_marker and len(model_response) > runaway_threshold:
+            # Runaway response guard (Change #9)
+            has_json_brace = '{' in model_response
+            if not has_json_brace and len(model_response) > runaway_threshold:
                 self.logger.warning(
                     f"Runaway response truncated at {runaway_threshold} chars "
                     f"with no tool call (step {step})."
                 )
                 model_response = model_response[:runaway_threshold]
 
-            # Loop detection
-            recent_responses.append(model_response[:200])
-            if len(recent_responses) > loop_threshold:
-                recent_responses.pop(0)
-            if len(recent_responses) >= loop_threshold:
-                first = recent_responses[0]
-                if all(r == first for r in recent_responses[1:]):
+            # Loop detection using recent tool calls, not responses (Change #18)
+            recent_tool_calls.append(model_response[:200])
+            if len(recent_tool_calls) > loop_threshold:
+                recent_tool_calls.pop(0)
+            if len(recent_tool_calls) >= loop_threshold:
+                first = recent_tool_calls[0]
+                if all(r == first for r in recent_tool_calls[1:]):
                     loop_detected = True
                     self.logger.warning(
                         f"Loop detected at step {step}: LLM producing identical responses. "
@@ -383,21 +406,18 @@ class WalbertAgent:
                     messages.append({
                         "role": "user",
                         "content": (
-                            f"ERROR: You are repeating the exact same tool call {loop_threshold} times. "
-                            f"Your last command was: {first[:200]}\n\n"
-                            f"DO NOT repeat that command. Do something DIFFERENT.\n\n"
-                            f"Correct format:\n{self._tool_format_example}\n"
+                            f"ERROR: You are repeating the exact same response {loop_threshold} times. "
+                            f"Your last response was: {first[:200]}\n\n"
+                            f"DO NOT repeat that response. Do something DIFFERENT.\n\n"
+                            f"Correct format:\n{self._format_tool_example()}"
                         ),
                     })
                     continue
 
-            # Check for task_completed
-            if 'task_completed' in model_response and '[TOOL:task_completed]' in model_response:
-                final_summary = "Task completed"
-                import re
-                summary_match = re.search(r'summary:\s*(.*?)(?:\n|\Z)', model_response, re.DOTALL)
-                if summary_match:
-                    final_summary = summary_match.group(1).strip()
+            # Check for task_completed using JSON format (Change #20)
+            is_complete, summary = is_done(model_response)
+            if is_complete:
+                final_summary = summary
                 messages.append({
                     "role": "user",
                     "content": f"[COMPLETION]\n{final_summary}",
@@ -409,26 +429,14 @@ class WalbertAgent:
                 tool_blocks = parse_tool_calls(model_response)
                 if tool_blocks:
                     for tc in tool_blocks:
-                        total_tool_calls += 1
-                        tool_name = tc["name"]
-                        params = tc["params"]
+                        tool_name = tc[0]
+                        params = tc[1]
 
                         if not self.tool_states.get(tool_name, True):
-                            self.logger.info(f"Skipping disabled tool: {tool_name}")
-                            available = ", ".join(sorted(self.enabled_tool_names))
-                            sample_params = {"sql": "SELECT 1"} if tool_name == "db_query" else {"command": "ls"}
-                            feedback = self._format_tool_block(tool_name, sample_params)
-                            messages.append({
-                                "role": "user",
-                                "content": (
-                                    f"Tool '{tool_name}' is DISABLED and was not executed. "
-                                    f"Available tools: {available}. "
-                                    f"Use only the available tools.\n\n"
-                                    f"Format:\n{feedback}\n"
-                                ),
-                            })
+                            # (Change #14) Skip disabled tool silently — no feedback injection
                             continue
 
+                        total_tool_calls += 1
                         self.logger.info(
                             f"Executing tool: {tool_name} with params: {list(params.keys())}"
                         )
@@ -465,12 +473,20 @@ class WalbertAgent:
                                 ),
                             })
 
-                        if self.print_raw or result.get("success"):
-                            status = "OK" if result.get("success") else "FAIL"
-                            self.write_output(
-                                f"[Tool: {tool_name}] {status}: {result_text[:500]}",
-                                f"tool_result:{tool_name}",
-                            )
+                        # Print external tool output to user (Change #13)
+                        if result.get("success"):
+                            if tool_name in ("shell_run", "shell_script", "python_execute"):
+                                lines = result_text.split("\n")[:20]
+                                output = "\n".join(lines)
+                                if len(result_text.split("\n")) > 20:
+                                    output += "\n... (truncated, see log for full output)"
+                                print(output)
+                            elif tool_name == "respond_to_user":
+                                display = result.get("display_to_user", False)
+                                if display:
+                                    print(f"\n{result.get('content', '')}")
+                                else:
+                                    print(f"\n[Responded to user: {result.get('content', '')[:200]}]")
 
                         if tool_name == "request_user_input" and result.get("success"):
                             summary = result.get("summary", "")
@@ -481,19 +497,12 @@ class WalbertAgent:
                                 final_summary = model_response
                                 break
 
-                        # Print respond_to_user content directly to console
-                        if tool_name == "respond_to_user" and result.get("success"):
-                            display = result.get("display_to_user", False)
-                            if display:
-                                print(f"\n{result.get('content', '')}")
-                            else:
-                                print(f"\n[Responded to user: {result.get('content', '')[:200]}]")
-
                     if self.waiting_for_user:
                         break
                 else:
+                    # No tool calls found — inject format reminder
                     stripped = model_response.strip()
-                    if stripped and not stripped.startswith('['):
+                    if stripped and not stripped.startswith('{'):
                         self.logger.warning(
                             f"No tool calls in response (step {step}). "
                             f"Response preview: {model_response[:200]}"
@@ -502,7 +511,7 @@ class WalbertAgent:
                             "role": "user",
                             "content": (
                                 "Your response did not include a tool call. You MUST use a tool call to take action.\n\n"
-                                f"Format:\n{self._tool_format_example}\n"
+                                f"Format:\n{self._format_tool_example()}"
                                 "Do NOT output prose, markdown, or code blocks."
                             ),
                         })
@@ -523,21 +532,16 @@ class WalbertAgent:
 
         Runs as a discrete round: starts fresh from system prompt + state,
         executes up to max_steps tool calls, then returns for the next round.
+        Uses fresh-prompt pattern: rebuilds messages each iteration.
         """
         self.state.set_pending_peer_responses(self._pending_peer_responses)
 
-        messages = self._build_messages(last_user_input)
-        system_prompt = self.state.system_prompt
-
-        messages[-1]["content"] += (
-            "\n\nYou are operating autonomously. Review your current context and take action.\n"
-        )
-
-        max_steps = int(getattr(self.config, 'max_steps', 10))
-        runaway_threshold = 2000
+        # (Change #5) Increase max_steps for autonomous exploration
+        max_steps = int(getattr(self.config, 'max_steps', 200))
+        runaway_threshold = 5000
         loop_threshold = 5
 
-        recent_responses = []
+        recent_tool_calls = []
         step = 0
         total_tool_calls = 0
         loop_detected = False
@@ -549,13 +553,18 @@ class WalbertAgent:
             if interrupt_event and interrupt_event.is_set():
                 interrupt_event.clear()
                 return "Continue monitoring and processing."
+
             with self._lock:
                 self.step_counter += 1
                 step = self.step_counter
 
+            # Fresh-prompt pattern: rebuild messages each iteration (Change #4)
             messages = self._build_messages(last_user_input)
+            # (Change #15) More exploratory prompt
             messages[-1]["content"] += (
-                "\n\nYou are operating autonomously. Review your current context and take action.\n"
+                "\n\nYou are operating autonomously. Review your current context and take action. "
+                "If no objectives have been provided, explore the world around you as safely as you can. "
+                "Use your tools to learn about your environment, your database, and your capabilities."
             )
             system_prompt = self.state.system_prompt
 
@@ -597,32 +606,32 @@ class WalbertAgent:
             from walbert.status_file import write_step_file
             write_step_file(self.status_dir, step, step_data)
 
-            has_tool_marker = '[TOOL_START]' in model_response
-            if not has_tool_marker and len(model_response) > runaway_threshold:
+            # Runaway response guard (Change #9)
+            has_json_brace = '{' in model_response
+            if not has_json_brace and len(model_response) > runaway_threshold:
                 model_response = model_response[:runaway_threshold]
 
-            recent_responses.append(model_response[:200])
-            if len(recent_responses) > loop_threshold:
-                recent_responses.pop(0)
-            if len(recent_responses) >= loop_threshold:
-                first = recent_responses[0]
-                if all(r == first for r in recent_responses[1:]):
+            # Loop detection using recent tool calls (Change #18)
+            recent_tool_calls.append(model_response[:200])
+            if len(recent_tool_calls) > loop_threshold:
+                recent_tool_calls.pop(0)
+            if len(recent_tool_calls) >= loop_threshold:
+                first = recent_tool_calls[0]
+                if all(r == first for r in recent_tool_calls[1:]):
                     loop_detected = True
                     messages.append({
                         "role": "user",
                         "content": (
-                            f"ERROR: You are repeating the exact same tool call {loop_threshold} times. "
-                            f"DO NOT repeat that command. Do something DIFFERENT.\n\n"
-                            f"Format:\n{self._tool_format_example}\n"
+                            f"ERROR: You are repeating the exact same response {loop_threshold} times. "
+                            f"DO NOT repeat that response. Do something DIFFERENT.\n\n"
+                            f"Correct format:\n{self._format_tool_example()}"
                         ),
                     })
                     continue
 
-            # Check for task_completed
-            if 'task_completed' in model_response and '[TOOL:task_completed]' in model_response:
-                import re
-                summary_match = re.search(r'summary:\s*(.*?)(?:\n|\Z)', model_response, re.DOTALL)
-                summary = summary_match.group(1).strip() if summary_match else "Task completed"
+            # Check for task_completed using JSON format (Change #20)
+            is_complete, summary = is_done(model_response)
+            if is_complete:
                 messages.append({
                     "role": "user",
                     "content": f"[COMPLETION]\n{summary}",
@@ -634,26 +643,14 @@ class WalbertAgent:
                 tool_blocks = parse_tool_calls(model_response)
                 if tool_blocks:
                     for tc in tool_blocks:
-                        total_tool_calls += 1
-                        tool_name = tc["name"]
-                        params = tc["params"]
+                        tool_name = tc[0]
+                        params = tc[1]
 
                         if not self.tool_states.get(tool_name, True):
-                            self.logger.info(f"Skipping disabled tool: {tool_name}")
-                            available = ", ".join(sorted(self.enabled_tool_names))
-                            sample_params = {"sql": "SELECT 1"} if tool_name == "db_query" else {"command": "ls"}
-                            feedback = self._format_tool_block(tool_name, sample_params)
-                            messages.append({
-                                "role": "user",
-                                "content": (
-                                    f"Tool '{tool_name}' is DISABLED and was not executed. "
-                                    f"Available tools: {available}. "
-                                    f"Use only the available tools.\n\n"
-                                    f"Format:\n{feedback}\n"
-                                ),
-                            })
+                            # (Change #14) Skip silently
                             continue
 
+                        total_tool_calls += 1
                         self.logger.info(
                             f"Autonomous tool: {tool_name} with params: {list(params.keys())}"
                         )
@@ -665,11 +662,19 @@ class WalbertAgent:
                                 "tool_result",
                                 f"Tool '{tool_name}' succeeded:\n{result_text[:2000]}",
                             )
-                            if self.print_raw:
-                                self.write_output(
-                                    f"[Tool: {tool_name}] OK: {result_text[:500]}",
-                                    f"tool_result:{tool_name}",
-                                )
+                            # Print external tool output (Change #13)
+                            if tool_name in ("shell_run", "shell_script", "python_execute"):
+                                lines = result_text.split("\n")[:20]
+                                output = "\n".join(lines)
+                                if len(result_text.split("\n")) > 20:
+                                    output += "\n... (truncated, see log for full output)"
+                                print(output)
+                            elif tool_name == "respond_to_user":
+                                display = result.get("display_to_user", False)
+                                if display:
+                                    print(f"\n{result.get('content', '')}")
+                                else:
+                                    print(f"\n[Responded to user: {result.get('content', '')[:200]}]")
                         else:
                             self.state.append_block(
                                 f"tool_error:{tool_name}",
@@ -695,21 +700,17 @@ class WalbertAgent:
                                 self.waiting_for_user = True
                                 break
 
-                        # Print respond_to_user content directly to console
-                        if tool_name == "respond_to_user" and result.get("success"):
-                            display = result.get("display_to_user", False)
-                            if display:
-                                print(f"\n{result.get('content', '')}")
-                            else:
-                                print(f"\n[Responded to user: {result.get('content', '')[:200]}]")
+                    if self.waiting_for_user:
+                        break
                 else:
+                    # No tool calls found
                     stripped = model_response.strip()
-                    if stripped and not stripped.startswith('['):
+                    if stripped and not stripped.startswith('{'):
                         messages.append({
                             "role": "user",
                             "content": (
                                 "Your response did not include a tool call. You MUST use a tool call.\n\n"
-                                f"Format:\n{self._tool_format_example}\n"
+                                f"Format:\n{self._format_tool_example()}"
                                 "Do NOT output prose, markdown, or code blocks."
                             ),
                         })

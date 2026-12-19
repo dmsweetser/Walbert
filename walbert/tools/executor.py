@@ -42,13 +42,16 @@ class ToolExecutor:
     Features (from AI-Builder):
     - Max result length truncation to prevent context bloat
     - Consistent error handling across all tool types
+    - Optional audit trail via output_dir
     """
 
     DEFAULT_MAX_RESULT_LENGTH = 10000
 
-    def __init__(self, registry, max_result_length: int = DEFAULT_MAX_RESULT_LENGTH):
+    def __init__(self, registry, max_result_length: int = DEFAULT_MAX_RESULT_LENGTH,
+                 output_dir: str = ""):
         self.registry = registry
         self.max_result_length = max_result_length
+        self.output_dir = output_dir
 
     def execute(self, tool_name: str, params: Dict[str, str]) -> Dict[str, Any]:
         """Execute a tool by name with parameters.
@@ -56,6 +59,7 @@ class ToolExecutor:
         Returns:
             Dict with 'success', 'content', 'error', 'file_paths', 'summary' keys.
         """
+        # (Change #12) Validate required params before access
         tool = self.registry.get_tool(tool_name)
         if not tool:
             available = list(self.registry.list_tools_raw().keys())
@@ -67,6 +71,24 @@ class ToolExecutor:
                 "file_paths": [],
                 "summary": "",
             }
+
+        # Check if tool has required params
+        if hasattr(tool, 'parameters') and isinstance(tool.parameters, dict):
+            for pname, pdef in tool.parameters.items():
+                is_required = False
+                if isinstance(pdef, dict):
+                    is_required = pdef.get("required", False)
+                elif isinstance(pdef, str) and not pdef.endswith("?"):
+                    is_required = True
+                if is_required:
+                    if pname not in params or not params[pname].strip():
+                        return {
+                            "success": False,
+                            "content": "",
+                            "error": f"Required parameter '{pname}' is missing or empty",
+                            "file_paths": [],
+                            "summary": f"Parameter validation failed for {tool_name}",
+                        }
 
         try:
             result = self._invoke_tool(tool, tool_name, params)
@@ -88,7 +110,17 @@ class ToolExecutor:
                 result.content = truncated
                 result.summary += " (result truncated)"
 
-            return result.to_dict()
+            result_dict = result.to_dict()
+
+            # (Change #50) Write tool call audit file
+            if self.output_dir:
+                try:
+                    from walbert.status_file import write_tool_call_file
+                    write_tool_call_file(self.output_dir, 0, tool_name, params, result_dict)
+                except Exception:
+                    pass  # Non-critical
+
+            return result_dict
         except (SecurityError, ToolError) as e:
             logger.warning(f"Tool {tool_name} error: {e}")
             return ToolResult(False, "", error=str(e)).to_dict()

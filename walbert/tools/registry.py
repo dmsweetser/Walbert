@@ -118,6 +118,47 @@ def _make_update_peer_awareness():
     return UpdatePeerAwarenessTool("")
 
 
+
+
+def _make_read_file():
+    from walbert.tools.builtins.read_file import ReadFileTool
+    return ReadFileTool("")
+
+
+def _make_read_full_file():
+    from walbert.tools.builtins.read_full_file import ReadFullFileTool
+    return ReadFullFileTool("")
+
+
+def _make_list_directory():
+    from walbert.tools.builtins.list_directory import ListDirectoryTool
+    return ListDirectoryTool("")
+
+
+def _make_grep_code():
+    from walbert.tools.builtins.grep_code import GrepCodeTool
+    return GrepCodeTool("")
+
+
+def _make_search_files():
+    from walbert.tools.builtins.search_files import SearchFilesTool
+    return SearchFilesTool("")
+
+
+def _make_write_file():
+    from walbert.tools.builtins.write_file import WriteFileTool
+    return WriteFileTool("")
+
+
+def _make_edit_file():
+    from walbert.tools.builtins.edit_file import EditFileTool
+    return EditFileTool("")
+
+
+def _make_delete_file():
+    from walbert.tools.builtins.delete_file import DeleteFileTool
+    return DeleteFileTool("")
+
 DEFAULT_TOOLS: Dict[str, Any] = {
     "shell_run": _make_shell_run(),
     "shell_script": _make_shell_script(),
@@ -137,6 +178,15 @@ DEFAULT_TOOLS: Dict[str, Any] = {
     "update_ultimate_task": _make_update_ultimate_task(),
     "update_impediment": _make_update_impediment(),
     "update_peer_awareness": _make_update_peer_awareness(),
+    # File operation tools
+    "read_file": _make_read_file(),
+    "read_full_file": _make_read_full_file(),
+    "list_directory": _make_list_directory(),
+    "grep_code": _make_grep_code(),
+    "search_files": _make_search_files(),
+    "write_file": _make_write_file(),
+    "edit_file": _make_edit_file(),
+    "delete_file": _make_delete_file(),
 }
 
 

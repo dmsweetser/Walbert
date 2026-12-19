@@ -1,135 +1,189 @@
 """
-Tool Parser - Parses [TOOL_START][TOOL_NAME]...[TOOL_END] blocks.
+Tool Parser - Parses flat JSON tool calls from LLM responses.
 
-Format:
-    [TOOL_START]
-    tool_name
-    [PARAM]
-    param_name
-    param_value
-    [PARAM]
-    another_param
-    another_value
-    [TOOL_END]
+Format: {"tool": "shell_run", "command": "ls -la"}
+All parameters are top-level keys — no "params" wrapper.
+
+Rejects legacy nested format: {"tool": "x", "params": {"path": "a"}}
 """
 
-import re
+import json
 import logging
-from typing import List, Dict, Any
+import re
+from typing import List, Dict, Any, Tuple, Optional
 
 logger = logging.getLogger("walbert.tools.parser")
 
-TOOL_START_RE = re.compile(r'\[TOOL_START\]')
-TOOL_NAME_RE = re.compile(r'^([a-zA-Z_][a-zA-Z0-9_]*)')
-PARAM_RE = re.compile(r'\[PARAM\]')
-TOOL_END_RE = re.compile(r'\[TOOL_END\]')
+# Reserved keys that are NOT tool parameters
+_RESERVED = {"tool", "params", "rationale"}
 
 
-def parse(text: str) -> List[Dict[str, Any]]:
-    """Parse all [TOOL_START]...[TOOL_END] blocks from text.
+def _sanitize_newlines_in_strings(text: str) -> str:
+    """Replace actual newlines/CRLF/CR with escaped \\n inside JSON strings.
 
-    Returns a list of dicts with 'name' and 'params' keys.
+    The LLM sometimes writes real newlines inside string values instead of
+    the two-character sequence \\n.  This walker fixes them so json.loads()
+    succeeds.
     """
-    tools = []
-    pos = 0
+    result = []
+    in_string = False
+    escape_next = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if escape_next:
+            result.append(ch)
+            escape_next = False
+            i += 1
+            continue
+        if in_string:
+            if ch == '\\':
+                result.append(ch)
+                escape_next = True
+            elif ch == '"':
+                result.append(ch)
+                in_string = False
+            elif ch == '\n':
+                result.append('\\n')
+            elif ch == '\r':
+                if i + 1 < len(text) and text[i + 1] == '\n':
+                    result.append('\\r\\n')
+                    i += 1  # skip the LF after CR
+                else:
+                    result.append('\\r')
+            elif ch == '\t':
+                result.append('\\t')
+            else:
+                result.append(ch)
+        else:
+            if ch == '"':
+                in_string = True
+                result.append(ch)
+            else:
+                result.append(ch)
+        i += 1
+    return ''.join(result)
 
-    while pos < len(text):
-        start_match = TOOL_START_RE.search(text, pos)
-        if not start_match:
-            break
 
-        # After [TOOL_START], expect tool name on next line(s)
-        after_start = text[start_match.end():]
-        name_match = TOOL_NAME_RE.match(after_start.lstrip())
-        if not name_match:
-            # Not a valid tool block — skip past [TOOL_START]
-            pos = start_match.end()
+def _try_parse_json(text: str) -> Optional[Dict[str, Any]]:
+    """Try to parse *text* as JSON, sanitising newlines first."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    # Second attempt after sanitising real newlines inside strings
+    try:
+        return json.loads(_sanitize_newlines_in_strings(text))
+    except json.JSONDecodeError:
+        return None
+
+
+def _find_json_objects(text: str) -> List[str]:
+    """Find all top-level JSON objects in *text* by tracking brace depth."""
+    objects: List[str] = []
+    depth = 0
+    in_string = False
+    escape_next = False
+    start = None
+    for i, ch in enumerate(text):
+        if escape_next:
+            escape_next = False
+            continue
+        if in_string:
+            if ch == '\\':
+                escape_next = True
+            elif ch == '"':
+                in_string = False
+        else:
+            if ch == '"':
+                in_string = True
+            elif ch == '{':
+                if depth == 0:
+                    start = i
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0 and start is not None:
+                    candidate = text[start:i + 1]
+                    if _try_parse_json(candidate) is not None:
+                        objects.append(candidate)
+                    start = None
+            elif ch == '[':
+                if depth == 0:
+                    start = i
+                depth += 1
+            elif ch == ']':
+                depth -= 1
+                if depth == 0 and start is not None:
+                    candidate = text[start:i + 1]
+                    if _try_parse_json(candidate) is not None:
+                        objects.append(candidate)
+                    start = None
+    return objects
+
+
+def parse(response: str) -> List[Tuple[str, Dict[str, str], Optional[str]]]:
+    """Parse tool calls from LLM response using flat JSON format.
+
+    Format: {"tool": "x", "path": "a", "rationale": "b"}
+    All parameters are top-level keys — no "params" wrapper.
+
+    REJECTS legacy nested format: {"tool": "x", "params": {"path": "a"}}
+
+    Returns a list of (tool_name, params_dict, rationale_or_None) tuples.
+    """
+    json_strs = _find_json_objects(response)
+
+    calls: List[Tuple[str, Dict[str, str], Optional[str]]] = []
+    for js in json_strs:
+        obj = _try_parse_json(js)
+        if obj is None:
             continue
 
-        tool_name = name_match.group(1)
-        # Find the end of the tool name line to get content start
-        first_nl = after_start.find('\n')
-        if first_nl == -1:
-            # No newline after tool name — content starts right after name
-            content_start = start_match.end() + len(after_start)
-        else:
-            content_start = start_match.end() + first_nl + 1
+        tool_name = obj.get("tool", "")
+        if not tool_name:
+            continue
 
-        end_match = TOOL_END_RE.search(text, content_start)
-        if not end_match:
-            content = text[content_start:content_start + 8192].strip()
-            end_pos = len(text)
-            logger.warning(
-                f"Tool '{tool_name}' missing [TOOL_END] tag, "
-                f"truncating content to 8192 chars"
-            )
-        else:
-            content = text[content_start:end_match.start()].strip()
-            end_pos = end_match.end()
+        rationale = obj.get("rationale")
 
-        params = _parse_params(content)
-        tools.append({
-            "name": tool_name,
-            "params": params,
-        })
+        # Reject legacy nested format: if the ONLY non-reserved key is "params"
+        reserved = _RESERVED
+        non_reserved = {k: v for k, v in obj.items() if k not in reserved}
 
-        pos = end_pos
+        if "params" in obj and len(non_reserved) == 0:
+            # Legacy nested format detected — reject it.
+            continue
 
-    return tools
+        # Flat format: all non-reserved keys are parameters
+        # Convert all values to strings (LLM may send ints/bools)
+        params: Dict[str, str] = {
+            k: str(v) if not isinstance(v, str) else v
+            for k, v in non_reserved.items()
+        }
+
+        calls.append((tool_name, params, rationale))
+
+    return calls
 
 
-def _parse_params(content: str) -> Dict[str, str]:
-    """Parse [PARAM] name value blocks from content.
+def is_done(response: str) -> Tuple[bool, str]:
+    """Check if the LLM has indicated completion via task_completed tool call.
 
-    Params are sequential:
-        [PARAM]
-        param_name
-        param_value
-        [PARAM]
-        next_name
-        next_value
+    Flat format: {"tool": "task_completed", "summary": "..."}
+
+    Returns (True, summary) if task_completed was found, (False, "") otherwise.
     """
-    params = {}
-    current_name = None
-    lines = content.split('\n')
-    i = 0
+    json_strs = _find_json_objects(response)
 
-    while i < len(lines):
-        line = lines[i].strip()
+    for js in json_strs:
+        obj = _try_parse_json(js)
+        if obj is None:
+            continue
 
-        if line == '[PARAM]':
-            # Next non-empty line is the param name
-            i += 1
-            while i < len(lines) and not lines[i].strip():
-                i += 1
-            if i >= len(lines):
-                logger.warning("Unexpected end of content after [PARAM]")
-                break
-            current_name = lines[i].strip()
-            i += 1
-            # Next non-empty line is the param value
-            while i < len(lines) and not lines[i].strip():
-                i += 1
-            if i >= len(lines):
-                params[current_name] = ''
-                logger.warning(f"Param '{current_name}' has no value")
-                break
-            value = lines[i].strip()
-            # Collect continuation lines (non-empty, non-[PARAM] lines)
-            i += 1
-            while i < len(lines):
-                next_line = lines[i].strip()
-                if next_line == '[PARAM]':
-                    break
-                if next_line:
-                    value += '\n' + next_line
-                i += 1
-            params[current_name] = value
+        if obj.get("tool") != "task_completed":
+            continue
 
-        else:
-            # Skip orphaned lines outside [PARAM] blocks
-            if line:
-                logger.debug(f"Skipping orphaned content: {line[:80]}")
-            i += 1
+        summary = obj.get("summary", "Task completed.")
+        return True, summary
 
-    return params
+    return False, ""

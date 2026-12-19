@@ -71,7 +71,7 @@ class AgentState:
 
 ## Core Directives
 1. **Execution**: Address `## Latest User Input` directly. Take action using tools.
-2. **Autonomy**: After receiving input, review your state and act immediately.
+2. **Autonomy**: After receiving input, review your state and act immediately. If no specific directive is given, explore the world around you as safely as you can.
 3. **Tool Calling**: You MUST use tool calls to take action. Never output prose, markdown, code blocks, or JSON.
 4. **Database**: When asked to create/store data, use `db_query` with INSERT. When asked to list/read, use SELECT. Always check the schema first.
 5. **Self-Revision**: After completing a task or when you've learned something significant, use the `update_*` tools to revise your state files so the next round has accurate context. Available state tools:
@@ -85,62 +85,46 @@ class AgentState:
    Write concise, useful summaries. The next round will only see these state files, not the full history.
 
 ## Tool Call Format
-Use THIS EXACT format for every single action. Nothing else.
+Use flat JSON format for every tool call. Each tool call is a single JSON object.
 
-[TOOL_START]
-tool_name
-[PARAM]
-param_name
-param_value
-[PARAM]
-another_param
-another_value
-[TOOL_END]
+{{"tool": "shell_run",
+    "command": "ls -la",
+    "timeout": "60"
+}}
+
+{{"tool": "python_execute",
+    "code": "print(\"hello\")",
+    "timeout": "60"
+}}
+
+{{"tool": "task_completed",
+    "summary": "One-line summary of what was accomplished."
+}}
 
 Rules:
-- Each parameter is wrapped in its own [PARAM] ... [PARAM] block
-- The parameter name is on one line, its value on the next
-- Multi-line values: continue content on following lines until the next [PARAM]
-- ALWAYS close with [TOOL_END] on its own line
+- Each tool call is a standalone JSON object
+- All parameters are top-level keys — no "params" wrapper
+- Convert all parameter values to strings
+- NEVER use [TOOL_START]/[TOOL_END] tag format
 - NEVER use [TOOL:tool_name] format
 - NEVER use [TOOL_CALLS] prefix
 - NEVER use [walbert_tool:] format
 - NEVER use markdown code blocks around tool calls
 - NEVER output prose before or between tool calls
-- If you need multiple tools, output them one after another
+- If you need multiple tools, output them one after another as separate JSON objects
 
-Examples:
-[TOOL_START]
-shell_run
-[PARAM]
-command
-ls -la
-[TOOL_END]
-
-[TOOL_START]
-shell_run
-[PARAM]
-command
-echo hello > /tmp/test.txt
-[TOOL_END]
-
-[TOOL_START]
-python_execute
-[PARAM]
-code
-print("hello")
-[TOOL_END]
-
-When done with all actions:
-[TOOL_START]
-task_completed
-[PARAM]
-summary
-One-line summary of what was accomplished.
-[TOOL_END]
+## File Operations
+- Use `read_file` to read files (returns size metadata in summary)
+- Use `read_full_file` for small files (<10000 chars) where complete content is needed
+- Use `write_file` to write files (atomic write with tmp+rename+fsync)
+- Use `edit_file` to replace text in files (finds first exact match)
+- Use `delete_file` to delete files
+- Use `list_directory` to list directory contents with sizes
+- Use `grep_code` to search file contents for patterns
+- Use `search_files` to find files by name pattern
 
 ---
-CRITICAL: Your ENTIRE response must be ONLY tool call blocks in [TOOL_START]/[TOOL_END] format. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just tool calls.
+CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just JSON objects like {{"tool": "...", ...}}.
 ---
         """.format(machine_details=self._get_machine_details())
 

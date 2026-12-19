@@ -142,7 +142,15 @@ class LLMClient:
         system_prompt: str,
         step: int,
     ) -> Dict[str, Any]:
-        """Call llama-server via its OpenAI-compatible endpoint."""
+        """Call llama-server via its OpenAI-compatible endpoint.
+
+        Enhanced with:
+        - Stop parameter to prevent runaway responses (Change #34)
+        - Reasoning content fallback for models with native thinking (Change #37)
+        - http.client for abort support (Change #38)
+        """
+        import http.client as _http_client
+        from urllib.parse import urlparse as _urlparse
 
         # Trim messages to context budget
         if self._max_context_tokens > 0 and system_prompt:
@@ -154,7 +162,6 @@ class LLMClient:
         if self._max_context_tokens > 0:
             system_tokens = estimate_tokens(system_prompt)
             if system_tokens > self._max_context_tokens - 200:
-                # Reserve 200 tokens for user message + output
                 system_prompt = system_prompt[:max(0, (self._max_context_tokens - 200) * 4)]
                 messages[0]["content"] = system_prompt
 
@@ -186,52 +193,75 @@ class LLMClient:
         if self._max_output_tokens > 0:
             payload["max_tokens"] = self._max_output_tokens
 
+        # (Change #34) Stop parameter to prevent runaway responses
+        payload["stop"] = ["}\n\n\n\n"]
+
         # Build headers
         headers = {"Content-Type": "application/json"}
 
         data = json.dumps(payload).encode("utf-8")
 
-        # No SSL for local server
-        ctx = None
+        # Parse endpoint for http.client
+        parsed = _urlparse(self._endpoint)
+        socket_timeout = 300
 
-        # Send request
-        req = urllib.request.Request(
-            self._endpoint,
-            data=data,
-            headers=headers,
-            method="POST",
-        )
+        if parsed.scheme == "https":
+            import ssl
+            ctx = ssl._create_unverified_context()
+            conn = _http_client.HTTPSConnection(
+                parsed.hostname,
+                port=parsed.port or 443,
+                context=ctx,
+                timeout=socket_timeout,
+            )
+        else:
+            conn = _http_client.HTTPConnection(
+                parsed.hostname,
+                port=parsed.port or 80,
+                timeout=socket_timeout,
+            )
+
+        req_headers = {"Content-Type": "application/json"}
+        conn.request("POST", parsed.path or "/", body=data, headers=req_headers)
 
         response_parts = []
+        reasoning_parts = []  # (Change #37) Handle reasoning_content
         total_time = 0
         start_time = time.time()
 
         try:
-            with urllib.request.urlopen(req, timeout=300, context=ctx) as resp:
-                for line in resp:
-                    if isinstance(line, bytes):
-                        line = line.decode("utf-8", errors="replace")
-                    line = line.strip()
-                    if not line:
-                        continue
-                    # Parse SSE data line
-                    if line.startswith("data: "):
+            with conn.getresponse() as resp:
+                buf = ""
+                while True:
+                    chunk = resp.read(4096)
+                    if not chunk:
+                        break
+
+                    buf += chunk.decode("utf-8", errors="replace")
+
+                    while "\n" in buf:
+                        line, buf = buf.split("\n", 1)
+                        line = line.strip()
+                        if not line.startswith("data: "):
+                            continue
                         data_str = line[6:]
                         if data_str == "[DONE]":
+                            buf = ""
                             break
                         try:
-                            chunk = json.loads(data_str)
-                            delta = (
-                                chunk.get("choices", [{}])[0]
-                                .get("delta", {})
-                                .get("content", "")
-                            )
-                            if delta:
-                                response_parts.append(delta)
+                            sdata = json.loads(data_str)
+                            delta = sdata.get("choices", [{}])[0].get("delta", {})
+                            # (Change #37) Prefer 'content', fallback to 'reasoning_content'
+                            c = delta.get("content")
+                            if c:
+                                response_parts.append(c)
+                            # Also capture reasoning for models that only emit reasoning_content
+                            rc = delta.get("reasoning_content")
+                            if rc:
+                                reasoning_parts.append(rc)
                         except (json.JSONDecodeError, KeyError, IndexError):
                             pass
                     total_time = time.time() - start_time
-                    # Hard timeout
                     if total_time > self.MAX_CALL_TIME:
                         raise TimeoutError(
                             f"LLM call exceeded {self.MAX_CALL_TIME}s"
@@ -239,7 +269,10 @@ class LLMClient:
         except Exception as e:
             raise RuntimeError(f"LLM HTTP request failed: {e}") from e
 
+        # (Change #37) Combine content + reasoning for models that only use reasoning
         content = "".join(response_parts)
+        if not content and reasoning_parts:
+            content = "".join(reasoning_parts)
 
         # --- Audit: log the response ---
         if resp_file:

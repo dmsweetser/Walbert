@@ -67,7 +67,10 @@ def update_status(
 
 
 def write_step_file(output_dir: str, step_num: int, step_data: Dict[str, Any]) -> None:
-    """Atomically write a step record to steps/NNN.json."""
+    """Atomically write a step record to steps/NNN.json.
+
+    Enhanced with tool call tracking and LLM response metadata.
+    """
     steps_dir = os.path.join(output_dir, "steps")
     os.makedirs(steps_dir, exist_ok=True)
     step_file = os.path.join(steps_dir, f"{step_num:04d}.json")
@@ -80,3 +83,33 @@ def write_step_file(output_dir: str, step_num: int, step_data: Dict[str, Any]) -
         os.replace(tmp_file, step_file)
     except Exception as e:
         logger.warning(f"Failed to write step file {step_file}: {e}")
+
+
+def write_tool_call_file(output_dir: str, step_num: int, tool_name: str,
+                          params: Dict[str, str], result: Dict[str, Any]) -> None:
+    """Write a detailed tool call record for audit trails."""
+    steps_dir = os.path.join(output_dir, "steps")
+    os.makedirs(steps_dir, exist_ok=True)
+    call_file = os.path.join(steps_dir, f"{step_num:04d}_tool.json")
+    tmp_file = call_file + ".tmp"
+    try:
+        record = {
+            "step": step_num,
+            "timestamp": time.time(),
+            "tool": tool_name,
+            "params": params,
+            "result": {
+                "success": result.get("success", False),
+                "content_length": len(result.get("content", "")),
+                "error": result.get("error", ""),
+                "summary": result.get("summary", ""),
+                "display_to_user": result.get("display_to_user", False),
+            },
+        }
+        with open(tmp_file, "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_file, call_file)
+    except Exception as e:
+        logger.warning(f"Failed to write tool call file {call_file}: {e}")
