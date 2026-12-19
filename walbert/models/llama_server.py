@@ -36,6 +36,12 @@ class LlamaServerManager:
         self.top_p = self.model_config.top_p if self.model_config else 0.8
         self.top_k = self.model_config.top_k if self.model_config else 20
         self.min_p = self.model_config.min_p if self.model_config else 0.0
+        # E2B-specific tuning parameters (defaults for Gemma-4-E2B-it)
+        mc = self.model_config.__dict__ if hasattr(self.model_config, '__dict__') else self.model_config
+        self.batch_size = mc.get('batch_size', 256)
+        self.ubatch_size = mc.get('ubatch_size', 256)
+        self.cache_type_k = mc.get('cache_type_k', 'q4_0')
+        self.cache_type_v = mc.get('cache_type_v', 'q4_0')
         self.server_proc = None
         self._lock = threading.Lock()
         self._started = False
@@ -74,6 +80,13 @@ class LlamaServerManager:
             "--log-disable",
             "--jinja",
             "--flash-attn", "on",
+            "--batch-size", str(self.batch_size),
+            "--ubatch-size", str(self.ubatch_size),
+            "--cache-type-k", str(self.cache_type_k),
+            "--cache-type-v", str(self.cache_type_v),
+            "--temp", str(self.temperature),
+            "--top-p", str(self.top_p),
+            "--top-k", str(self.top_k),
         ]
 
         # Add mmproj for multimodal models

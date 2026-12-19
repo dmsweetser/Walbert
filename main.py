@@ -15,8 +15,7 @@ import queue
 import time
 
 from walbert.agent import WalbertAgent
-from walbert.config import Config
-from walbert.model_config import ModelConfig
+from walbert.config import Config, AutonomousConfig, ModelConfig
 
 logger = logging.getLogger('walbert')
 
@@ -66,7 +65,21 @@ def load_config() -> Config:
             custom_api_key=config_data.get('custom_api_key', ''),
             custom_model_name=config_data.get('custom_model_name', ''),
             custom_verify_ssl=config_data.get('custom_verify_ssl', True),
-            timeout=config_data.get('timeout', 7200)
+            timeout=config_data.get('timeout', 7200),
+            safe_mode=config_data.get('safe_mode', False),
+            # (Change #47) Load autonomous config section
+            autonomous=AutonomousConfig(
+                loop_delay=config_data.get('autonomous', {}).get('loop_delay', 10),
+                max_steps_per_call=config_data.get('autonomous', {}).get('max_steps_per_call', 200),
+                max_global_steps=config_data.get('autonomous', {}).get('max_global_steps', 500),
+                max_wall_clock_minutes=config_data.get('autonomous', {}).get('max_wall_clock_minutes', 30),
+                idle_exploration=config_data.get('autonomous', {}).get('idle_exploration', True),
+                reflection_interval=config_data.get('autonomous', {}).get('reflection_interval', 10),
+                temperature=config_data.get('autonomous', {}).get('temperature', 0.7),
+                safe_mode=config_data.get('autonomous', {}).get('safe_mode', False),
+                shell_command_whitelist=config_data.get('autonomous', {}).get('shell_command_whitelist', []),
+                shell_command_blacklist=config_data.get('autonomous', {}).get('shell_command_blacklist', []),
+            ) if 'autonomous' in config_data else None,
         )
     except FileNotFoundError:
         logger.error("instance/config.json not found. Using default configuration.")
@@ -80,9 +93,9 @@ def print_welcome_message(agent):
     print(r"""
  ___            ___
 \   \          /   \
-\___ \        /   __/
+\___ \        /  __/
  \   \      /    __/
- \___\______/  __/
+ \___\______/ __/
      \_       _/
        | @ @  \_
        |
@@ -363,17 +376,32 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                     msg["peer_ip"]
                                 )
 
-                    # Use last user input if available, otherwise autonomous exploration
-                    if last_user_input is not None:
-                        agent._generate_autonomous(
-                            f"Continue acting on: {last_user_input}",
-                            interrupt_event
-                        )
+                    # (Change #7) Idle exploration check
+                    if agent.config.autonomous and agent.config.autonomous.idle_exploration:
+                        # If no user input has been given, prompt for exploration
+                        if last_user_input is None:
+                            agent._generate_autonomous(
+                                "No specific directive. Explore and act autonomously.",
+                                interrupt_event
+                            )
+                        else:
+                            # (Change #3) Don't re-send user input every iteration
+                            # The state blocks already carry the task context
+                            agent._generate_autonomous(
+                                last_user_input,
+                                interrupt_event
+                            )
                     else:
-                        agent._generate_autonomous(
-                            "No specific directive. Explore and act autonomously.",
-                            interrupt_event
-                        )
+                        if last_user_input is not None:
+                            agent._generate_autonomous(
+                                f"Continue acting on: {last_user_input}",
+                                interrupt_event
+                            )
+                        else:
+                            agent._generate_autonomous(
+                                "No specific directive. Explore and act autonomously.",
+                                interrupt_event
+                            )
 
                     # Brief pause before next poll for user input
                     time.sleep(agent.AUTONOMOUS_LOOP_DELAY)

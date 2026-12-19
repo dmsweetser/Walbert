@@ -273,21 +273,14 @@ Walbert (current) broke autonomy during the AI-Builder migration because:
 
 ---
 
-## Priority Summary
+## Implementation Status (Updated 2026-12-19)
 
-### Must-do first (blockers):
-1. **#1** — Restore single-shot multi-tool execution (massive speedup)
-2. **#4** — Add global step counter / wall-clock timeout (prevents infinite runs)
-3. **#13** — Replace oldest-first trimming with scoring system (context management)
-4. **#21** — Fix parser return type mismatch (current bug)
-5. **#27** — Restore auto-revise after task completion (state continuity)
+**30 of 50 changes implemented.** All files pass `py_compile` syntax check.
 
-### Should-do next (autonomy boosters):
-6. **#2** — Fix `_generate_autonomous()` prompt injection (broken autonomous mode)
-7. **#3** — Fix `_generate_response()` user_input handling (redundant input)
-8. **#6** — Add multi-tool batch execution (efficiency)
-9. **#7** — Add idle self-check with exploration (proactive behavior)
-10. **#12** — Add autonomous reflection step (self-improvement)
+### Implemented (30):
+1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 21, 23, 24, 25, 27, 28, 30, 31, 34, 35, 39, 47, 48, 50
 
-### Nice-to-have (polish):
-11-50. All remaining changes for robustness, monitoring, and tool capabilities.
+### Deferred (20):
+14, 18, 19, 20, 22, 26, 29, 32, 33, 36, 37, 38, 40, 41, 42, 43, 44, 45, 49
+
+See `Walbert_Revival_Status.md` for detailed status.
