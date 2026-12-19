@@ -499,6 +499,30 @@ class WalbertAgent:
                         ),
                     })
 
+        # Detect repetitive respond_to_user loops (agent stuck chattering)
+        if not loop_detected and not waiting_for_user:
+            # Count recent respond_to_user calls in state blocks
+            recent_blocks = self.state._recent_blocks[-10:]
+            respond_counts = sum(1 for b in recent_blocks if b['type'] == 'tool:respond_to_user')
+            if respond_counts >= 4:
+                loop_detected = True
+                self.logger.warning(
+                    f"Repetitive respond_to_user detected ({respond_counts} times). "
+                    f"Forcing agent to explore or update state instead of chattering."
+                )
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "You are repeating the same message to the user over and over. "
+                        "This is not productive. Do something different:\n"
+                        "- Explore your environment using available tools\n"
+                        "- Update your state with what you've learned\n"
+                        "- Query your database to find information\n"
+                        "- If you have nothing new to say, use task_completed to end this round\n\n"
+                        f"Correct format:\n{self._format_tool_example()}"
+                    ),
+                })
+
         # If no tool calls produced anything useful, inject format reminder
         if total_tool_calls == 0 and user_input_for_retry is None:
             pass  # Will be handled by the caller (no tool calls found)
@@ -729,7 +753,9 @@ class WalbertAgent:
             autonomous_hint = (
                 "\n\nYou are operating autonomously. Review your current context and take action. "
                 "If no objectives have been provided, explore the world around you as safely as you can. "
-                "Use your tools to learn about your environment, your database, and your capabilities."
+                "Use your tools to learn about your environment, your database, and your capabilities. "
+                "Do NOT keep saying the same thing to the user. If you have nothing new to report, "
+                "take concrete action: explore, query your database, update your state, or end this round with task_completed."
             )
             messages = self._build_messages(user_input, autonomous_hint)
             system_prompt = self.state.system_prompt

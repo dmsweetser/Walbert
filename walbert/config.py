@@ -12,7 +12,7 @@ class AutonomousConfig:
     loop_delay: int = 10
     max_steps_per_call: int = 200
     max_global_steps: int = 500
-    max_wall_clock_minutes: int = 30
+    max_wall_clock_minutes: int = 1440  # 24 hours default — agent runs perpetually
     idle_exploration: bool = True
     reflection_interval: int = 10
     temperature: float = 0.7

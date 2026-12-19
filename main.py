@@ -319,7 +319,12 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     else:
                         # Try input_queue (for exit command) with short timeout
                         if items is not None:
-                            msg_type, msg = items
+                            item = items
+                            if len(item) >= 2:
+                                msg_type, msg = item
+                            else:
+                                msg_type = item[0] if item else None
+                                msg = None
                             agent.waiting_for_user = False
                             if msg_type == "exit":
                                 agent.end_conversation()
@@ -340,8 +345,13 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             # Block waiting for input_queue with short timeout
                             # (console writes to input.txt which is checked next cycle)
                             try:
-                                msg_type, msg = input_queue.get(timeout=1)
+                                item = input_queue.get(timeout=1)
                                 agent.waiting_for_user = False
+                                if len(item) >= 2:
+                                    msg_type, msg = item
+                                else:
+                                    msg_type = item[0] if item else None
+                                    msg = None
                                 if msg_type == "exit":
                                     agent.end_conversation()
                                     return
@@ -425,6 +435,10 @@ Error: {str(e)}
                     interrupt_event.set()
                     time.sleep(agent.MODEL_RESTART_DELAY)
                     interrupt_event.clear()
+
+                # Don't crash the main loop on unexpected errors
+                time.sleep(5)
+                agent.waiting_for_user = False
 
     except KeyboardInterrupt:
         print(f"\nGoodbye!")
