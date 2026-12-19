@@ -2,16 +2,40 @@
 Configuration classes for Walbert
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, asdict
 from typing import Dict, Optional
 
-from walbert.model_config import ModelConfig
+
+@dataclass
+class AutonomousConfig:
+    """Configuration for autonomous behavior."""
+    loop_delay: int = 10
+    max_steps_per_call: int = 200
+    max_global_steps: int = 500
+    max_wall_clock_minutes: int = 30
+    idle_exploration: bool = True
+    reflection_interval: int = 10
+    temperature: float = 0.7
+    safe_mode: bool = False
+    shell_command_whitelist: list = field(default_factory=lambda: [
+        "ls", "cat", "grep", "find", "echo", "mkdir", "cp", "mv",
+        "python", "pip", "which", "df", "du", "ps", "date", "uname",
+        "head", "tail", "wc", "sort", "uniq", "diff", "tee", "chmod",
+        "chown", "ln", "tar", "zip", "unzip", "curl", "wget", "git",
+        "apt", "brew", "yum", "systemctl", "journalctl", "top", "htop",
+        "netstat", "ss", "ping", "traceroute", "ifconfig", "ip",
+        "rsync", "scp", "sftp", "ssh", "rsync", "tar", "gzip", "bzip2",
+    ])
+    shell_command_blacklist: list = field(default_factory=lambda: [
+        "rm -rf", "dd if=/dev", "mkfs", "fdisk", "chmod 777",
+        "> /dev/sd", "> /dev/xd", "mkswap", "swapoff", "swapon",
+    ])
 
 
 @dataclass
 class Config:
     """System configuration"""
-    model_configs: Dict[str, ModelConfig]
+    model_configs: Dict[str, object]
     mmproj_path: str = ""
     log_level: str = "DEBUG"
     server_port: int = 8090
@@ -28,13 +52,20 @@ class Config:
     database_path: str = "instance/walbert.db"
     llama_binary_path: str = "llama-server"
     # AI-Builder patterns: context management
-    max_context_tokens: int = 32000  # (Change #8) Enable context trimming by default
-    max_output_tokens: int = 8192    # (Change #36) Limit response length
+    max_context_tokens: int = 32000
+    max_output_tokens: int = 8192
     max_tool_result_length: int = 10000
-    max_steps: int = 200             # (Change #5) Increased for autonomous exploration
+    max_steps: int = 200
     # AI-Builder patterns: LLM endpoint
     custom_endpoint_url: str = ""
     custom_api_key: str = ""
     custom_model_name: str = ""
     custom_verify_ssl: bool = True
     timeout: int = 7200
+    # Autonomous config
+    autonomous: Optional[AutonomousConfig] = None
+    safe_mode: bool = False
+
+    def __post_init__(self):
+        if self.autonomous is None:
+            self.autonomous = AutonomousConfig()

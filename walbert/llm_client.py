@@ -8,8 +8,6 @@ import json
 import os
 import time
 import random
-import urllib.request
-import ssl
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -19,38 +17,9 @@ ENDPOINT = "http://127.0.0.1:8090/v1/chat/completions"
 DEFAULT_MODEL = "default"
 
 
-
 def estimate_tokens(text: str) -> int:
     """Rough token estimate: ~4 chars per token for English/code."""
     return max(1, len(text) // 4)
-
-
-def trim_messages_to_context(
-    messages: List[Dict[str, str]],
-    system_prompt: str,
-    max_tokens: int,
-) -> List[Dict[str, str]]:
-    """Trim conversation history so total tokens stay within max_tokens.
-
-    Keeps system prompt + last N messages.  max_tokens==0 means unlimited.
-    Only trims when the total actually exceeds the budget.
-    """
-    if max_tokens <= 0:
-        return messages
-
-    system_tokens = estimate_tokens(system_prompt)
-
-    trimmed = list(messages)
-    while len(trimmed) > 1:  # keep at least the system prompt
-        total = system_tokens + sum(
-            estimate_tokens(m.get("content", "")) for m in trimmed[1:]
-        )
-        if total <= max_tokens:
-            break
-        # Remove the oldest non-system message (index 1)
-        trimmed.pop(1)
-
-    return trimmed
 
 
 def _audit_filename(audit_dir: str, step: int) -> Tuple[str, str]:
@@ -79,9 +48,10 @@ class LLMClient:
 
     Features:
     - Exponential backoff with jitter on failure
-    - Token-aware context trimming
+    - Scoring-based context trimming (Change #13)
     - Per-step audit logging (request + response)
     - Streaming support (SSE)
+    - Stop parameters to prevent runaway responses
     """
 
     MAX_RETRIES = 3
@@ -110,13 +80,7 @@ class LLMClient:
         system_prompt: str = "",
         step: int = 0,
     ) -> Dict[str, Any]:
-        """Call the LLM with retry logic and context trimming.
-
-        Returns a dict with:
-          - 'content': the LLM response text
-          - 'raw_request': the full request JSON (truncated to 3000 chars)
-          - 'raw_response': the full response text (truncated to 2000 chars)
-        """
+        """Call the LLM with retry logic and context trimming."""
         last_err = None
         for attempt in range(1, self.MAX_RETRIES + 1):
             try:
@@ -142,19 +106,13 @@ class LLMClient:
         system_prompt: str,
         step: int,
     ) -> Dict[str, Any]:
-        """Call llama-server via its OpenAI-compatible endpoint.
-
-        Enhanced with:
-        - Stop parameter to prevent runaway responses (Change #34)
-        - Reasoning content fallback for models with native thinking (Change #37)
-        - http.client for abort support (Change #38)
-        """
+        """Call llama-server via its OpenAI-compatible endpoint."""
         import http.client as _http_client
         from urllib.parse import urlparse as _urlparse
 
-        # Trim messages to context budget
+        # Trim messages to context budget using scoring (Change #13)
         if self._max_context_tokens > 0 and system_prompt:
-            messages = trim_messages_to_context(
+            messages = self._trim_with_scoring(
                 messages, system_prompt, self._max_context_tokens
             )
 
@@ -194,7 +152,7 @@ class LLMClient:
             payload["max_tokens"] = self._max_output_tokens
 
         # (Change #34) Stop parameter to prevent runaway responses
-        payload["stop"] = ["}\n\n\n\n"]
+        payload["stop"] = ["}\n\n\n\n", "\n\n[TOOL", "\n\n[walbert"]
 
         # Build headers
         headers = {"Content-Type": "application/json"}
@@ -294,11 +252,134 @@ class LLMClient:
             "raw_response": content[:2000],
         }
 
-    def truncate_result(self, content: str, tool_name: str = "") -> Tuple[str, bool]:
-        """Truncate a tool result if it exceeds max_tool_result_length.
+    def _trim_with_scoring(
+        self,
+        messages: List[Dict[str, str]],
+        system_prompt: str,
+        max_tokens: int,
+    ) -> List[Dict[str, str]]:
+        """Trim messages using AI-Builder-style scoring (Change #13).
 
-        Returns (truncated_content, was_truncated) tuple.
+        Scores messages by importance, removes lowest-scoring first,
+        preserves last N messages and system prompt verbatim.
         """
+        if max_tokens <= 0:
+            return messages
+
+        system_tokens = estimate_tokens(system_prompt)
+
+        # Quick check: is trimming even needed?
+        total = system_tokens + sum(
+            estimate_tokens(m.get("content", "")) for m in messages[1:]
+        )
+        if total <= max_tokens:
+            return messages
+
+        # Score each message
+        scored = []
+        for i, msg in enumerate(messages):
+            if i == 0:  # system prompt — never trim
+                continue
+            s = self._score_message(msg, i, len(messages))
+            scored.append((i, s, msg))
+
+        # Sort by score ascending (lowest first = trim these first)
+        scored.sort(key=lambda x: x[1])
+
+        # Keep last N messages verbatim
+        keep_last = min(6, len(messages))
+        keep_indices = set(range(len(messages) - keep_last, len(messages)))
+
+        # Remove lowest-scoring messages until under budget
+        for idx, score, msg in scored:
+            if total <= max_tokens:
+                break
+            if idx in keep_indices:
+                continue
+
+            content = msg.get("content", "")
+            # For tool results, replace with summary instead of dropping
+            is_tool, tool_name = self._is_tool_result(content)
+            if is_tool and tool_name:
+                summary = f"[TRIMMED: {tool_name} result removed to save context]"
+                messages[idx] = {"role": "user", "content": summary}
+                total -= estimate_tokens(content)
+                total += estimate_tokens(summary)
+            else:
+                messages.pop(idx)
+                total = system_tokens + sum(
+                    estimate_tokens(m.get("content", "")) for m in messages[1:]
+                )
+                # Recalculate keep_indices after removal
+                keep_indices = set(range(len(messages) - keep_last, len(messages)))
+
+        return messages
+
+    def _score_message(self, msg: Dict[str, str], index: int, total: int) -> float:
+        """Score a message for importance."""
+        content = msg.get("content", "")
+        role = msg.get("role", "")
+
+        if role == "system":
+            return 100.0
+        if role == "user":
+            if any(kw in content for kw in [
+                "TASK INSTRUCTIONS", "CONTINUATION", "NEW USER INSTRUCTION",
+                "PENDING TOOL APPROVAL", "USER RESPONSE", "REMINDER",
+                "COMPLETION", "ERROR: You are repeating",
+                "Your response did not include", "tool is disabled",
+            ]):
+                return 90.0
+            return 75.0
+        if role == "assistant":
+            return 80.0
+
+        # Tool result messages
+        is_tool, tool_name = self._is_tool_result(content)
+        if is_tool:
+            if tool_name == "task_completed":
+                return 70.0
+            if tool_name in ("respond_to_user", "request_user_input"):
+                return 65.0
+            if tool_name in ("edit_file", "write_file"):
+                return 55.0
+            if tool_name in ("shell_run", "shell_script"):
+                base = 20.0 if len(content) < 5000 else 35.0
+                if index < (total * 0.5):
+                    base -= 10.0
+                return base
+            if tool_name in ("list_directory", "grep_code", "search_files", "read_file"):
+                base = 20.0 if len(content) < 5000 else 35.0
+                if index < (total * 0.5):
+                    base -= 10.0
+                return base
+            return 40.0
+
+        return 50.0
+
+    def _is_tool_result(self, content: str):
+        """Return (is_tool_result, tool_name) from message content."""
+        import re
+        if not isinstance(content, str):
+            return False, None
+        # Match HISTORY: [tool_name] patterns
+        m = re.search(r"HISTORY: \[([a-z_]+)\]", content)
+        if m:
+            return True, m.group(1)
+        # Match tool_result blocks
+        if "Tool '" in content and "' succeeded" in content:
+            m = re.search(r"Tool '([^']+)'", content)
+            if m:
+                return True, m.group(1)
+        # Match tool_error blocks
+        if "tool_error:" in content:
+            m = re.search(r"tool_error:([a-z_]+)", content)
+            if m:
+                return True, m.group(1)
+        return False, None
+
+    def truncate_result(self, content: str, tool_name: str = "") -> Tuple[str, bool]:
+        """Truncate a tool result if it exceeds max_tool_result_length."""
         if self._max_tool_result_length <= 0 or len(content) <= self._max_tool_result_length:
             return content, False
 
