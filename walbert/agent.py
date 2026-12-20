@@ -304,6 +304,8 @@ class WalbertAgent:
         """Build OpenAI-format message list from state and user input.
 
         (Change #5) Separates user_input from autonomous_hint.
+        (Change #50) If the latest user input has already been addressed via
+        respond_to_user, we don't re-pass it — the LLM would just repeat.
         """
         peers = self.comms.get_peer_list() if self.comms is not None else []
         prompt = self.state.get_prompt(
@@ -318,14 +320,38 @@ class WalbertAgent:
             else self.tools.to_prompt_format(set(self.tool_states.keys())),
         )
         messages = [{"role": "system", "content": prompt}]
-        if user_input:
-            messages.append({"role": "user", "content": user_input})
+
+        # (Change #50) Check if the latest user input was already addressed
+        effective_input = user_input
+        if user_input and self.state._recent_blocks:
+            # Look for a recent respond_to_user block
+            recent = self.state._recent_blocks[-5:]
+            has_respond = any(b['type'] == 'tool:respond_to_user' for b in recent)
+            if has_respond:
+                # User input has already been answered — don't re-send it.
+                effective_input = None
+
+        if effective_input:
+            messages.append({"role": "user", "content": effective_input})
         if autonomous_hint:
             # (Change #2) Always append autonomous hint to last message
             if messages[-1]["role"] == "user":
                 messages[-1]["content"] += "\n\n" + autonomous_hint
             else:
                 messages.append({"role": "user", "content": autonomous_hint})
+        elif effective_input is None and user_input is not None:
+            # User input was stripped (already answered) — add a hint so the
+            # LLM knows to continue with a different action instead of getting
+            # an empty prompt with only the system message.
+            messages.append({
+                "role": "user",
+                "content": (
+                    "You just answered the user's question above. "
+                    "Do something else: explore, query your database, update your state, "
+                    "or end this round with task_completed.\n\n"
+                    f"Correct format:\n{self._format_tool_example()}"
+                ),
+            })
         return messages
 
     def _format_tool_block(self, tool_name: str, params: Dict[str, str]) -> str:
@@ -509,25 +535,28 @@ class WalbertAgent:
         if not loop_detected and not waiting_for_user:
             # Count recent respond_to_user calls in state blocks
             recent_blocks = self.state._recent_blocks[-10:]
-            respond_counts = sum(1 for b in recent_blocks if b['type'] == 'tool:respond_to_user')
-            if respond_counts >= 4:
-                loop_detected = True
-                self.logger.warning(
-                    f"Repetitive respond_to_user detected ({respond_counts} times). "
-                    f"Forcing agent to explore or update state instead of chattering."
-                )
-                messages.append({
-                    "role": "user",
-                    "content": (
-                        "You are repeating the same message to the user over and over. "
-                        "This is not productive. Do something different:\n"
-                        "- Explore your environment using available tools\n"
-                        "- Update your state with what you've learned\n"
-                        "- Query your database to find information\n"
-                        "- If you have nothing new to say, use task_completed to end this round\n\n"
-                        f"Correct format:\n{self._format_tool_example()}"
-                    ),
-                })
+            respond_blocks = [b for b in recent_blocks if b['type'] == 'tool:respond_to_user']
+            if len(respond_blocks) >= 2:
+                # Check if the messages are the same
+                respond_msgs = [b['content'] for b in respond_blocks]
+                if len(set(respond_msgs)) == 1:
+                    loop_detected = True
+                    self.logger.warning(
+                        f"Repetitive respond_to_user detected ({len(respond_blocks)} identical messages). "
+                        f"Message: {respond_msgs[0][:80]}"
+                    )
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "You just said the exact same thing to the user again. "
+                            "This is not productive. Do something different:\n"
+                            "- Explore your environment using available tools\n"
+                            "- Update your state with what you've learned\n"
+                            "- Query your database to find information\n"
+                            "- If you have nothing new to say, use task_completed to end this round\n\n"
+                            f"Correct format:\n{self._format_tool_example()}"
+                        ),
+                    })
 
         # Detect repetitive db_query loops (agent stuck querying same thing)
         if not loop_detected and not waiting_for_user:
