@@ -121,7 +121,7 @@ def print_welcome_message(agent):
         f"{name}={'ON' if agent.tool_states.get(name, True) else 'OFF'}"
         for name in sorted(agent.tool_states.keys())
     )
-    status = f"Peer: {'ON' if agent.config.peer_communication_enabled else 'OFF'} | Log: {'ON' if agent.print_raw else 'OFF'}"
+    status = f"Peer: {'ON' if agent.comms is not None and agent._comms_started else 'OFF'} | Log: {'ON' if agent.print_raw else 'OFF'}"
     print(status)
     print(f"Tools: {tool_state}")
     print()
@@ -219,7 +219,7 @@ def handle_commands(agent, user_input, input_queue):
 
     if cmd == 'peer':
         if len(parts) == 2 and parts[1] in ('on', 'off'):
-            enabled = parts[1] == 'on'
+            agent.config.peer_communication_enabled = enabled
             agent.tool_states['peer_send'] = enabled
             if enabled:
                 if agent.comms is None:
