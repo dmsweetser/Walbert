@@ -314,7 +314,11 @@ class WalbertAgent:
             user_input=None,
             peers=peers,
             tools_enabled=True,
-            tool_definitions=self.tools.list_tools(),
+            tool_definitions=self.tools.to_prompt_format(
+                set(self.enabled_tool_names)
+            )
+            if self.enabled_tool_names
+            else self.tools.to_prompt_format(set(self.tool_states.keys())),
             tool_states=self.tool_states,
         )
         messages = [{"role": "system", "content": prompt}]
