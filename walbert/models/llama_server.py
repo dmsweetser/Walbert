@@ -221,7 +221,7 @@ class LlamaServerManager:
             response_content = f"Error: llama-server call failed: {e}"
 
         if callback:
-            callback("\n\n>>>>> ")
+            callback("\n\n>>> ")
 
         return response_content
 
