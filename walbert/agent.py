@@ -33,15 +33,6 @@ from walbert.tools.executor import ToolExecutor
 from walbert.models.manager import ModelManager
 from walbert.llm_client import LLMClient
 
-# Initialize logging
-os.makedirs("instance", exist_ok=True)
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[
-        logging.FileHandler("instance/walbert.log"),
-    ],
-)
 logger = logging.getLogger("walbert")
 
 
@@ -163,6 +154,10 @@ class WalbertAgent:
 
         os.makedirs(self.config.conversation_log_dir, exist_ok=True)
 
+        # Consolidated logs directory — created early so _init_components can use it
+        self.logs_dir = os.path.join("instance", "logs")
+        os.makedirs(self.logs_dir, exist_ok=True)
+
         self.logger = logging.getLogger("walbert.agent")
         self.logger.setLevel(
             getattr(logging, config.log_level.upper(), logging.INFO)
@@ -178,8 +173,8 @@ class WalbertAgent:
         self.state.db = self.db
 
         max_result_len = getattr(self.config, "max_tool_result_length", 10000)
-        # Pass session_dir as output_dir for tool call audit files
-        output_dir = getattr(self, 'session_dir', '') or ''
+        # Pass consolidated logs dir as output_dir for tool call audit files
+        output_dir = getattr(self, 'logs_dir', '') or ''
         self.tool_executor = ToolExecutor(self.tools, max_result_length=max_result_len,
                                            output_dir=output_dir)
 
@@ -217,8 +212,8 @@ class WalbertAgent:
 
         self.status_dir = self.session_dir
 
-        # Audit directory for per-step JSON logs
-        self.audit_dir = os.path.join(self.session_dir, "llm_audit")
+        # LLM audit directory for per-step request/response JSON files
+        self.audit_dir = os.path.join(self.logs_dir, "llm_audit")
         os.makedirs(self.audit_dir, exist_ok=True)
 
         # LLM client with retry, jitter, context trimming
@@ -925,9 +920,9 @@ class WalbertAgent:
         return "Continue monitoring and processing."
 
     def _log_block_emitted(self, block_type: str, content: str):
-        """Log an emitted block."""
+        """Log an emitted block to the consolidated logs directory."""
         try:
-            log_dir = os.path.join("instance", "block_logs", "emitted")
+            log_dir = os.path.join("instance", "logs", "blocks", "emitted")
             os.makedirs(log_dir, exist_ok=True)
             timestamp = time.strftime("%Y%m%d_%H%M%S")
             safe_type = block_type.replace("/", "_").replace(" ", "_")
@@ -938,14 +933,12 @@ class WalbertAgent:
             self.logger.error(f"Failed to log emitted block: {e}")
 
     def _log_full_prompt_and_response(self, response: str, step: int):
-        """Log full prompt and response to the session directory."""
-        if not hasattr(self, "session_dir") or not self.session_dir:
-            return
+        """Log full prompt and response to the consolidated logs directory."""
         try:
+            log_dir = os.path.join("instance", "logs", "responses")
+            os.makedirs(log_dir, exist_ok=True)
             timestamp = time.strftime("%Y%m%d_%H%M%S")
-            response_path = os.path.join(
-                self.session_dir, f"{timestamp}_step{step}_response.txt"
-            )
+            response_path = os.path.join(log_dir, f"{timestamp}_step{step}_response.txt")
             tmp_path = response_path + ".tmp"
             with open(tmp_path, "w", encoding="utf-8") as f:
                 f.write(f"Step: {step}\nResponse:\n{response}")
@@ -981,9 +974,9 @@ class WalbertAgent:
                 print(text, end="", flush=True)
 
     def _log_block_received(self, block_type: str, content: str):
-        """Log a received block."""
+        """Log a received block to the consolidated logs directory."""
         try:
-            log_dir = os.path.join("instance", "block_logs", "received")
+            log_dir = os.path.join("instance", "logs", "blocks", "received")
             os.makedirs(log_dir, exist_ok=True)
             timestamp = time.strftime("%Y%m%d_%H%M%S")
             safe_type = block_type.replace("/", "_").replace(" ", "_")

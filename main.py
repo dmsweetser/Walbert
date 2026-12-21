@@ -228,10 +228,16 @@ def handle_commands(agent, user_input, input_queue):
                     agent.comms = NetworkManager(agent.config)
                     agent.comms.start()
                     agent._comms_started = True
+                    # Wire up comms for the peer_send tool (was skipped at init when config was false)
+                    from walbert.tools.builtins.shell import set_comms
+                    set_comms(agent.comms)
                 else:
                     if not agent._comms_started:
                         agent.comms.start()
                         agent._comms_started = True
+                    # Ensure comms is wired for the tool even if it was created at init
+                    from walbert.tools.builtins.shell import set_comms
+                    set_comms(agent.comms)
                 print(f"\nPeer communication enabled.")
             else:
                 if agent.comms is not None:
@@ -502,11 +508,12 @@ Error: {str(e)}
 def main():
     """Main entry point."""
     os.makedirs('instance', exist_ok=True)
+    os.makedirs('instance/logs', exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
         format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
         handlers=[
-            logging.FileHandler('instance/walbert.log')
+            logging.FileHandler('instance/logs/walbert.log')
         ]
     )
 
