@@ -427,6 +427,9 @@ class WalbertAgent:
             self.logger.info(
                 f"{log_prefix} tool: {tool_name} with params: {list(params.keys())}"
             )
+            # Print tool call to console when print_raw is enabled
+            if self.print_raw:
+                print(f"[TOOL CALL] {tool_name}({json.dumps(params, default=str)})")
             self._log_block_emitted(
                 f"tool:{tool_name}",
                 json.dumps({"params": params}, indent=2),
@@ -445,11 +448,10 @@ class WalbertAgent:
             self._log_block_emitted(
                 f"tool_result:{tool_name}", json.dumps(result, indent=2)
             )
-
             if result.get("success"):
-                self.state.append_block(f"tool:{tool_name}", result_text)
+                # Consolidated: single append_block instead of two
                 self.state.append_block(
-                    "tool_result",
+                    f"tool:{tool_name}",
                     f"Tool '{tool_name}' succeeded:\n{result_text[:2000]}",
                 )
                 # Print external tool output to user (Change #13)
@@ -466,16 +468,12 @@ class WalbertAgent:
                     else:
                         print(f"\n[Responded to user: {result.get('content', '')[:200]}]")
             else:
+                # Consolidated: single append_block instead of two
+                error_msg = result.get("error", "Unknown error")
                 self.state.append_block(
                     f"tool_error:{tool_name}",
-                    result.get("error", "Unknown error"),
+                    f"Tool '{tool_name}' failed: {error_msg}",
                 )
-                self.state.append_block(
-                    "tool_error",
-                    f"Tool '{tool_name}' failed: {result.get('error', 'Unknown error')}",
-                )
-                # (Change #11) Specific error feedback
-                error_msg = result.get("error", "Unknown error")
                 user_input_for_retry = (
                     f"Tool '{tool_name}' failed: {error_msg}. "
                     f"Fix your approach and try again."

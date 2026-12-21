@@ -221,12 +221,17 @@ def handle_commands(agent, user_input, input_queue):
         if len(parts) == 2 and parts[1] in ('on', 'off'):
             enabled = parts[1] == 'on'
             agent.tool_states['peer_send'] = enabled
-            if enabled and agent.comms is None:
-                print(f"\nPeer communication enabled. (Note: config has peer_communication_enabled=False)")
-            elif enabled:
-                if not agent._comms_started:
+            if enabled:
+                if agent.comms is None:
+                    # Create NetworkManager on-demand even if config had it disabled
+                    from walbert.comms import NetworkManager
+                    agent.comms = NetworkManager(agent.config)
                     agent.comms.start()
                     agent._comms_started = True
+                else:
+                    if not agent._comms_started:
+                        agent.comms.start()
+                        agent._comms_started = True
                 print(f"\nPeer communication enabled.")
             else:
                 if agent.comms is not None:
