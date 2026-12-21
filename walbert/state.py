@@ -79,7 +79,7 @@ class AgentState:
 2. **Autonomy**: After receiving input, review your state and act immediately. If no specific directive is given, explore the world around you as safely as you can.
 3. **Tool Calling**: You MUST use tool calls to take action. Never output prose, markdown, code blocks, or JSON.
 4. **Database**: When asked to create/store data, use `db_query` with INSERT. When asked to list/read, use SELECT. Always check the schema first.
-5. **Self-Revision**: After completing a task or when you've learned something significant, use the `update_*` tools to revise your state files so the next round has accurate context. Available state tools:
+5. **Self-Revision**: You must use the `update_*` tools to revise your state files regularly so the next round has accurate context. Available state tools:
    - `update_self_awareness(content)` — Update what you know about yourself
    - `update_user_awareness(content)` — Update what you know about the user
    - `update_user_directive(content)` — Update the user's current goal/instruction
