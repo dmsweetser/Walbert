@@ -80,7 +80,20 @@ class WalbertAgent:
     def __init__(self, config, model_manager=None, input_queue=None):
         self.config = config
         self.model_manager = model_manager
-        self.state = AgentState(config)
+
+        # Tool system
+        self.tools = ToolRegistry()
+        self.tool_executor = None
+
+        # Tool format example for LLM feedback
+        self._tool_format_example = (
+            '{"tool": "your tool name",\n'
+            '    "first parameter name": "first parameter value",\n'
+            '    "second parameter name": "second parameter value"\n'
+            '}'
+        )
+
+        self.state = AgentState(config, self.tools)
         self._lock = threading.Lock()
         self.input_timeout = self.config.autonomous_operation_timeout
         self.model_ready = False
@@ -153,18 +166,6 @@ class WalbertAgent:
         self.logger = logging.getLogger("walbert.agent")
         self.logger.setLevel(
             getattr(logging, config.log_level.upper(), logging.INFO)
-        )
-
-        # Tool system
-        self.tools = ToolRegistry()
-        self.tool_executor = None
-
-        # Tool format example for LLM feedback
-        self._tool_format_example = (
-            '{"tool": "shell_run",\n'
-            '    "command": "ls -la",\n'
-            '    "timeout": "60"\n'
-            '}'
         )
 
     def _init_components(self):

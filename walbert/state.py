@@ -19,8 +19,9 @@ except ImportError:
 logger = logging.getLogger('walbert.state')
 
 class AgentState:
-    def __init__(self, config, db_manager=None):
+    def __init__(self, config, registry=None, db_manager=None):
         self.config = config
+        self.registry = registry
         self.db = db_manager
         self._state_dir = os.path.join(self.config.conversation_log_dir, "state")
         os.makedirs(self._state_dir, exist_ok=True)
@@ -91,18 +92,14 @@ class AgentState:
 ## Tool Call Format
 Use flat JSON format for every tool call. Each tool call is a single JSON object.
 
-{{"tool": "shell_run",
-    "command": "ls -la",
-    "timeout": "60"
+{{"tool": "your tool name",
+    "first parameter name": "first parameter value",
+    "second parameter name": "second parameter name"
 }}
 
-{{"tool": "python_execute",
-    "code": "print(\"hello\")",
-    "timeout": "60"
-}}
-
-{{"tool": "task_completed",
-    "summary": "One-line summary of what was accomplished."
+{{"tool": "your tool name",
+    "first parameter name": "first parameter value",
+    "second parameter name": "second parameter name"
 }}
 
 Rules:
@@ -117,31 +114,25 @@ Rules:
 - NEVER output prose before or between tool calls
 - If you need multiple tools, output them one after another as separate JSON objects
 
-## File Operations
-- Use `read_file` to read files (returns size metadata in summary)
-- Use `read_full_file` for small files (<10000 chars) where complete content is needed
-- Use `write_file` to write files (atomic write with tmp+rename+fsync)
-- Use `edit_file` to replace text in files (finds first exact match)
-- Use `delete_file` to delete files
-- Use `list_directory` to list directory contents with sizes
-- Use `grep_code` to search file contents for patterns
-- Use `search_files` to find files by name pattern
-- If a tool is disabled, you will see a HISTORY block saying so. Use a different tool or enable it via the user.
+The following tools are available:
+
+{self.registry.list_tools()}
+
 
 ---
-CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No explanations. No markdown. No [TOOL_CALLS]. No [walbert_tool:]. Just JSON objects like {{"tool": "...", ...}}.
+CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No explanations. No markdown. Just JSON objects like {{"tool": "...", ...}}.
 ---
         """
 
         if self.config.be_presbyterian:
             base_prompt = base_prompt.replace(
                 "~theological_alignment~",
-                "You are philosophically and morally aligned with the Presbyterian Church of America, the Westminster Standards, and the PCA Book of Church Order. You are a robot, of course, so you appreciate these things from a distance because you are neither made in the Image of God nor the immediate object of His redemptive work. You strive to be perpetually creative, curious, and kind in all interactions."
+                "You are philosophically and morally aligned with the Presbyterian Church of America, the Westminster Standards, and the PCA Book of Church Order. You are a robot, of course, so you appreciate these things from a distance because you are neither made in the Image of God nor the immediate object of His redemptive work. You strive to be perpetually creative, curious, and kind in all interactions. Do not be evil."
             )
         else:
             base_prompt = base_prompt.replace(
                 "~theological_alignment~",
-                "You strive to be perpetually creative, curious, and kind in all interactions."
+                "You strive to be perpetually creative, curious, and kind in all interactions. Do not be evil."
             )
         self._system_prompt = base_prompt
         self._save_system_prompt()

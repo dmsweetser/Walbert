@@ -241,7 +241,7 @@ class LLMClient:
                     "timestamp": time.time(),
                     "model": DEFAULT_MODEL,
                     "content_length": len(content),
-                    "raw_response": content[:2000],
+                    "raw_response": content,
                     "total_time_s": round(total_time, 2),
                 },
             )
