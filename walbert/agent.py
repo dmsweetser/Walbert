@@ -411,7 +411,7 @@ class WalbertAgent:
                 # Feed back to LLM so it knows to use a different approach
                 self.state.append_block(
                     "tool_disabled",
-                    f"Tool '{tool_name}' is disabled. Use a different tool or enable it with 'tool <name> on'."
+                    f"Tool '{tool_name}' is disabled."
                 )
                 continue
 
