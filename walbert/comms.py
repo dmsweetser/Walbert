@@ -62,7 +62,11 @@ class NetworkManager:
         return '.'.join(parts[:3])
 
     def start(self):
-        """Start TCP listener and network scanning threads (non-blocking)."""
+        """Start TCP listener and network scanning threads (non-blocking).
+
+        Performs an initial synchronous scan to immediately discover peers
+        on the local network, then continues scanning periodically in the background.
+        """
         if self._running:
             logger.warning("NetworkManager is already running")
             return
@@ -71,7 +75,11 @@ class NetworkManager:
         self._tcp_thread = threading.Thread(target=self._listen_tcp, daemon=True)
         self._tcp_thread.start()
 
-        # Start the scan thread (it will run the initial scan asynchronously)
+        # Run an initial synchronous scan to discover peers immediately
+        # This ensures peers are found right after "peer on" is called
+        self._scan_network(max_ips=254, timeout=0.5)
+
+        # Start the periodic scan thread for ongoing discovery
         self._scan_thread = threading.Thread(target=self._periodic_scan, daemon=True)
         self._scan_thread.start()
 

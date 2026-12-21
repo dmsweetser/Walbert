@@ -776,7 +776,7 @@ class WalbertAgent:
                     })
 
         if loop_detected:
-            return "Loop detected. Please provide new instructions."
+            return "Continue monitoring and processing."
 
         self.waiting_for_user = True
         return model_response if 'model_response' in dir() and model_response else ""
