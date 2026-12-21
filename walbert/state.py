@@ -79,15 +79,7 @@ class AgentState:
 2. **Autonomy**: After receiving input, review your state and act immediately. If no specific directive is given, explore the world around you as safely as you can.
 3. **Tool Calling**: You MUST use tool calls to take action. Never output prose, markdown, code blocks, or JSON.
 4. **Database**: When asked to create/store data, use `db_query` with INSERT. When asked to list/read, use SELECT. Always check the schema first.
-5. **Self-Revision**: You must use the `update_*` tools to revise your state files regularly so the next round has accurate context. Available state tools:
-   - `update_self_awareness(content)` — Update what you know about yourself
-   - `update_user_awareness(content)` — Update what you know about the user
-   - `update_user_directive(content)` — Update the user's current goal/instruction
-   - `update_immediate_task(content)` — Update your next concrete action
-   - `update_ultimate_task(content)` — Update your long-term mission
-   - `update_impediment(content)` — Update any blocker or limitation
-   - `update_peer_awareness(peer_ip, content)` — Update knowledge about a peer
-   Write concise, useful summaries. The next round will only see these state files, not the full history.
+5. **Self-Revision**: You must use the `update_*` tools to revise your state files regularly so the next round has accurate context. Write concise, useful summaries. The next round will only see these state files, not the full history.
 
 ## Tool Call Format
 Use flat JSON format for every tool call. Each tool call is a single JSON object.
@@ -113,10 +105,6 @@ Rules:
 - NEVER use markdown code blocks around tool calls
 - NEVER output prose before or between tool calls
 - If you need multiple tools, output them one after another as separate JSON objects
-
-The following tools are available:
-
-{self.registry.list_tools()}
 
 
 ---
@@ -349,7 +337,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         """Rough token estimation using character-to-token heuristic."""
         return len(text) // 4
 
-    def get_prompt(self, max_tokens: int = 8192, user_input: str = None, peers: List[str] = None, tools_enabled: bool = True, tool_definitions: str = "") -> str:
+    def get_prompt(self, max_tokens: int = 8192, user_input: str = None, peers: List[str] = None, tools_enabled: bool = True, tool_definitions: str = "", tool_states: Dict[str, bool] = None) -> str:
         """Generate the full prompt by combining all components, with token-aware truncation."""
         self.refresh_db_schema()
         self._sync_state()
@@ -381,6 +369,17 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         # Tool definitions — compact format
         if tools_enabled and tool_definitions:
             base_prompt += tool_definitions
+
+        # Tool states — show which tools are enabled/disabled
+        if tool_states:
+            enabled = [name for name, on in sorted(tool_states.items()) if on]
+            disabled = [name for name, on in sorted(tool_states.items()) if not on]
+            base_prompt += "\n## Tool States\n"
+            if enabled:
+                base_prompt += f"Enabled tools: {', '.join(enabled)}\n\n"
+            if disabled:
+                base_prompt += f"Disabled tools: {', '.join(disabled)}\n\n"
+            base_prompt += "You can ONLY use enabled tools. Disabled tools will be skipped.\n\n"
 
         # Peer sending instruction block
         if peers and not self._pending_peer_responses:
