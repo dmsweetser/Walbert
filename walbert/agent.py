@@ -561,8 +561,10 @@ class WalbertAgent:
             "You are operating autonomously. Review your current context and take action. "
             "If no objectives have been provided, explore the world around you as safely as you can. "
             "Use your tools to learn about your environment, your database, and your capabilities. "
-            "Do NOT keep saying the same thing to the user. If you have nothing new to report, "
-            "take concrete action: explore, query your database, update your state, or end with task_completed."
+            "In every shot, you MUST update all state components (self_awareness, user_awareness, "
+            "user_directive, immediate_task, ultimate_task, impediment) using update_* tools. "
+            "If you have nothing new to report, take concrete action: explore, query your database, "
+            "update your state, or end with task_completed."
         )
         messages = self._build_messages(last_user_input, autonomous_hint)
         system_prompt = self.state.system_prompt

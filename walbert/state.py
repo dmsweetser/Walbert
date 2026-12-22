@@ -82,9 +82,20 @@ You operate in **single-shot mode**. Each time you receive a prompt:
   - The NEXT time you receive a prompt, you will see your updated state
     files and recent blocks — that is your continuity.
 
-**You must persist what you need to continue.** Use `update_*` tools
-to revise your state files (immediate_task, impediment, self_awareness,
-etc.) after each shot so the next shot has accurate context.
+**You MUST persist your entire state in every single shot.** You MUST use `update_*` tools
+to revise ALL of the following state files in every single response:
+- `self_awareness`
+- `user_awareness`
+- `user_directive`
+- `immediate_task`
+- `ultimate_task`
+- `impediment`
+(and `peer_awareness` if you have any active peers)
+
+If you fail to update all these components, your continuity will be lost.
+
+## Peer Communication
+When using `peer_send`, you may receive a response with `status: "pending"`. This is NOT an error; it means the peer is still processing earlier messages. If you receive this, do not treat it as a failure. Wait and try again in a later shot.
 
 ## Core Directives
 1. **Execution**: Address `## Latest User Input` directly. Take action using tools.
@@ -119,7 +130,7 @@ Rules:
 ---
 CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No explanations. No markdown. Just JSON objects like {{"tool": "...", ...}}.
 ---
-        """
+"""
 
         if self.config.be_presbyterian:
             base_prompt = base_prompt.replace(
@@ -132,6 +143,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
                 "You strive to be perpetually creative, curious, and kind in all interactions. Do not be evil."
             )
         self._system_prompt = base_prompt
+        self._save_system_prompt()
         self._save_system_prompt()
 
     def _load_system_prompt(self):
