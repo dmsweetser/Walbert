@@ -526,14 +526,12 @@ class WalbertAgent:
             if waiting_for_user:
                 return model_response
         else:
-            # No tool calls — the system prompt should prevent this,
-            # but if it happens, the agent will get feedback via the
-            # next single-shot invocation (the state blocks will show
-            # the empty response was not useful).
-            self.logger.warning(
-                f"No tool calls in response (step {step}). "
-                f"Response preview: {model_response[:200]}"
-            )
+            # No tool calls — the system prompt should prevent this, 
+            # but if it happens, we append a warning block to the state 
+            # so the agent sees it in the next shot.
+            warning_msg = f"No tool calls were made in the previous response (step {step}). You MUST use tools to act or update your state."
+            self.logger.warning(warning_msg)
+            self.state.append_block("warning", warning_msg)
 
         self.waiting_for_user = True
         return model_response if model_response else ""
@@ -617,10 +615,12 @@ class WalbertAgent:
             if waiting_for_user:
                 return "Continue monitoring and processing."
         else:
-            self.logger.warning(
-                f"No tool calls in autonomous response (step {step}). "
-                f"Response preview: {model_response[:200]}"
-            )
+            # No tool calls — the system prompt should prevent this, 
+            # but if it happens, we append a warning block to the state 
+            # so the agent sees it in the next shot.
+            warning_msg = f"No tool calls were made in the previous autonomous response (step {step}). You MUST use tools to act or update your state."
+            self.logger.warning(warning_msg)
+            self.state.append_block("warning", warning_msg)
 
         self.waiting_for_user = False
         return "Continue monitoring and processing."
