@@ -482,7 +482,6 @@ class WalbertAgent:
             from walbert.status_file import update_status
             update_status(
                 self.status_dir,
-                step=step,
                 extra={"phase": "llm_call", "step": step},
             )
 
@@ -502,7 +501,6 @@ class WalbertAgent:
                 from walbert.status_file import update_status
                 update_status(
                     self.status_dir,
-                    step=step,
                     extra={"phase": "error", "error": str(e)},
                 )
 
@@ -573,7 +571,6 @@ class WalbertAgent:
             from walbert.status_file import update_status
             update_status(
                 self.status_dir,
-                step=step,
                 extra={"phase": "autonomous_llm_call", "step": step},
             )
 
@@ -593,7 +590,6 @@ class WalbertAgent:
                 from walbert.status_file import update_status
                 update_status(
                     self.status_dir,
-                    step=step,
                     extra={"phase": "error", "error": str(e)},
                 )
 
