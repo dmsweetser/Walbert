@@ -118,13 +118,12 @@ config = {
     'user_input_timeout': 60,
     'database_path': 'instance/walbert.db',
     'max_context_tokens': 32000, 'max_output_tokens': 8192,
-    'max_tool_result_length': 10000, 'max_steps': 200,
+    'max_tool_result_length': 10000,
     'custom_endpoint_url': '', 'custom_api_key': '',
     'custom_model_name': '', 'custom_verify_ssl': True,
     'timeout': 7200, 'safe_mode': False,
     'autonomous': {
         'loop_delay': 10, 'max_steps_per_call': 200,
-        'max_global_steps': 500, 'max_wall_clock_minutes': 30,
         'idle_exploration': True, 'reflection_interval': 10,
         'temperature': 0.7, 'safe_mode': False,
         'shell_command_whitelist': [], 'shell_command_blacklist': []

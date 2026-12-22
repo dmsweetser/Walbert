@@ -61,7 +61,6 @@ def load_config() -> Config:
             max_context_tokens=config_data.get("max_context_tokens", 32000),
             max_output_tokens=config_data.get("max_output_tokens", 8192),
             max_tool_result_length=config_data.get('max_tool_result_length', 10000),
-            max_steps=config_data.get('max_steps', 200),
             custom_endpoint_url=config_data.get('custom_endpoint_url', ''),
             custom_api_key=config_data.get('custom_api_key', ''),
             custom_model_name=config_data.get('custom_model_name', ''),
@@ -72,8 +71,6 @@ def load_config() -> Config:
             autonomous=AutonomousConfig(
                 loop_delay=config_data.get('autonomous', {}).get('loop_delay', 10),
                 max_steps_per_call=config_data.get('autonomous', {}).get('max_steps_per_call', 200),
-                max_global_steps=config_data.get('autonomous', {}).get('max_global_steps', 500),
-                max_wall_clock_minutes=config_data.get('autonomous', {}).get('max_wall_clock_minutes', 30),
                 idle_exploration=config_data.get('autonomous', {}).get('idle_exploration', True),
                 reflection_interval=config_data.get('autonomous', {}).get('reflection_interval', 10),
                 temperature=config_data.get('autonomous', {}).get('temperature', 0.7),

@@ -146,10 +146,6 @@ class WalbertAgent:
         self.step_counter: int = 0
         self.llm_client: Optional[LLMClient] = None
 
-        # Global step counter and wall-clock timeout
-        self._global_step_counter: int = 0
-        self._run_start_time: float = 0.0
-
         os.makedirs(self.config.conversation_log_dir, exist_ok=True)
 
         # Consolidated logs directory
@@ -240,8 +236,6 @@ class WalbertAgent:
             with self._lock:
                 self.session_dir = session_dir
                 self.status_dir = session_dir
-                self._global_step_counter = 0
-                self._run_start_time = time.time()
                 self._init_components()
                 self._init_ai_builder_patterns()
                 self.state.refresh_system_prompt()
@@ -270,27 +264,6 @@ class WalbertAgent:
             if self._comms_started and self.comms:
                 self.comms.stop()
                 self._comms_started = False
-
-    def _check_global_limits(self) -> bool:
-        """Check if global step count or wall-clock timeout exceeded.
-        Returns True if we should stop."""
-        if not hasattr(self, '_global_step_counter'):
-            return False
-        if self._global_step_counter >= getattr(self.config, 'max_steps', 200) * 3:
-            self.logger.warning(
-                f"Global step limit reached: {self._global_step_counter} steps."
-            )
-            return True
-        # Wall-clock timeout
-        if hasattr(self.config, 'autonomous') and self.config.autonomous:
-            max_minutes = self.config.autonomous.max_wall_clock_minutes
-            elapsed = time.time() - self._run_start_time
-            if elapsed > max_minutes * 60:
-                self.logger.warning(
-                    f"Wall-clock timeout: {elapsed:.0f}s > {max_minutes*60}s limit."
-                )
-                return True
-        return False
 
     def _build_messages(self, user_input: str = None, autonomous_hint: str = None) -> List[Dict[str, str]]:
         """Build OpenAI-format message list from state and user input.
@@ -374,10 +347,9 @@ class WalbertAgent:
                 )
                 continue
 
-            # Track global step counter
+            # Track step counter
             with self._lock:
                 self.step_counter += 1
-                self._global_step_counter += 1
                 step = self.step_counter
 
             total_tool_calls += 1
@@ -508,11 +480,6 @@ class WalbertAgent:
             interrupt_event.clear()
             return ""
 
-        # Check global limits
-        if self._check_global_limits():
-            self.logger.warning("Global limits reached, stopping response generation.")
-            return ""
-
         with self._lock:
             self.step_counter += 1
             step = self.step_counter
@@ -606,11 +573,6 @@ class WalbertAgent:
 
         if interrupt_event and interrupt_event.is_set():
             interrupt_event.clear()
-            return "Continue monitoring and processing."
-
-        # Check global limits
-        if self._check_global_limits():
-            self.logger.warning("Global limits reached, stopping autonomous loop.")
             return "Continue monitoring and processing."
 
         with self._lock:

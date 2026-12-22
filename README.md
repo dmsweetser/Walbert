@@ -107,8 +107,6 @@ When no user input is given, Walbert enters **idle exploration mode**, calling i
 | Limit | Default | Purpose |
 |---|---|---|
 | `max_steps_per_call` | 200 | Max tool calls per LLM cycle |
-| `max_global_steps` | 500 | Total steps across all cycles |
-| `max_wall_clock_minutes` | 30 | Absolute time limit |
 | `max_context_tokens` | 32,000 | Context window budget |
 | `max_tool_result_length` | 10,000 | Per-result truncation |
 | Runaway threshold | 2,000 chars | Truncates prose responses |
@@ -287,14 +285,11 @@ All configuration lives in `instance/config.json`. Key settings:
 | Setting | Default | Description |
 |---|---|---|
 | `max_context_tokens` | 32000 | Context window budget (0 = unlimited) |
-| `max_steps` | 200 | Max tool calls per LLM cycle |
 | `max_output_tokens` | 8192 | Max tokens per LLM response |
 | `max_tool_result_length` | 10000 | Per-result truncation limit |
 | `server_port` | 8090 | llama-server HTTP port |
 | `log_level` | INFO | Logging verbosity |
 | `be_presbyterian` | true | Presbyterian alignment text in system prompt |
-| `max_global_steps` | 500 | Total steps across all cycles |
-| `max_wall_clock_minutes` | 30 | Absolute time limit |
 | `idle_exploration` | true | Autonomous self-start when no input given |
 
 The `autonomous` section controls self-directed behavior:
@@ -303,8 +298,6 @@ The `autonomous` section controls self-directed behavior:
 "autonomous": {
   "loop_delay": 10,
   "max_steps_per_call": 200,
-  "max_global_steps": 500,
-  "max_wall_clock_minutes": 30,
   "idle_exploration": true,
   "reflection_interval": 10,
   "temperature": 0.7,
@@ -352,7 +345,6 @@ Walbert instances can discover and communicate with each other over TCP. Enable 
 - **Path traversal protection** — `security.py` validates all file paths against the project root
 - **Runaway response guard** — Responses exceeding 2,000 characters without a tool call are truncated
 - **Loop detection** — Repeated tool calls trigger self-correction prompts
-- **Global step/time limits** — Prevents infinite runs
 - **Tool result truncation** — Each tool result is capped at `max_tool_result_length` (10,000 chars)
 - **Safe mode** — Optional shell command whitelist/blacklist (configurable, not yet enforced at tool level)
 

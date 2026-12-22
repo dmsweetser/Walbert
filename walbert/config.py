@@ -11,8 +11,6 @@ class AutonomousConfig:
     """Configuration for autonomous behavior."""
     loop_delay: int = 10
     max_steps_per_call: int = 200
-    max_global_steps: int = 500
-    max_wall_clock_minutes: int = 1440  # 24 hours default — agent runs perpetually
     idle_exploration: bool = True
     reflection_interval: int = 10
     temperature: float = 0.7
@@ -55,7 +53,6 @@ class Config:
     max_context_tokens: int = 32000
     max_output_tokens: int = 8192
     max_tool_result_length: int = 10000
-    max_steps: int = 200
     # AI-Builder patterns: LLM endpoint
     custom_endpoint_url: str = ""
     custom_api_key: str = ""
