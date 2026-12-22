@@ -146,8 +146,6 @@ class WalbertAgent:
         self.step_counter: int = 0
         self.llm_client: Optional[LLMClient] = None
 
-        os.makedirs(self.config.conversation_log_dir, exist_ok=True)
-
         # Consolidated logs directory
         self.logs_dir = os.path.join("instance", "logs")
         os.makedirs(self.logs_dir, exist_ok=True)
@@ -167,9 +165,7 @@ class WalbertAgent:
         self.state.db = self.db
 
         max_result_len = getattr(self.config, "max_tool_result_length", 10000)
-        output_dir = getattr(self, 'logs_dir', '') or ''
-        self.tool_executor = ToolExecutor(self.tools, max_result_length=max_result_len,
-                                           output_dir=output_dir)
+        self.tool_executor = ToolExecutor(self.tools, max_result_length=max_result_len)
 
         # Wire up the comms manager for peer_send tool
         if self.comms is not None:
@@ -227,15 +223,9 @@ class WalbertAgent:
     def start_conversation(self):
         """Start a new conversation session."""
         try:
-            timestamp = time.strftime("%Y%m%d_%H%M%S")
-            session_dir = os.path.join(
-                self.config.conversation_log_dir, f"session_{timestamp}"
-            )
-            os.makedirs(session_dir, exist_ok=True)
-
             with self._lock:
-                self.session_dir = session_dir
-                self.status_dir = session_dir
+                self.session_dir = self.config.conversation_log_dir
+                self.status_dir = self.config.conversation_log_dir
                 self._init_components()
                 self._init_ai_builder_patterns()
                 self.state.refresh_system_prompt()
@@ -248,7 +238,7 @@ class WalbertAgent:
                     self.comms.start()
                     self._comms_started = True
 
-            self.logger.info(f"Conversation session started in {session_dir}")
+            self.logger.info(f"Session started in {self.config.conversation_log_dir}")
         except Exception as e:
             self.logger.error(f"Error starting conversation: {e}")
             raise
@@ -518,17 +508,6 @@ class WalbertAgent:
 
         self._log_full_prompt_and_response(model_response, step)
 
-        step_data = {
-            "step": step,
-            "timestamp": time.time(),
-            "phase": "response_generated",
-            "model_response_length": len(model_response),
-            "user_input": user_input[:500] if user_input else None,
-        }
-        if self.status_dir:
-            from walbert.status_file import write_step_file
-            write_step_file(self.status_dir, step, step_data)
-
         # Check for task_completed in the response
         is_complete, summary = is_done(model_response)
         if is_complete:
@@ -619,14 +598,6 @@ class WalbertAgent:
                 )
 
         self._log_full_prompt_and_response(model_response, step)
-        step_data = {
-            "step": step,
-            "timestamp": time.time(),
-            "phase": "autonomous_response",
-            "model_response_length": len(model_response),
-        }
-        from walbert.status_file import write_step_file
-        write_step_file(self.status_dir, step, step_data)
 
         # Check for task_completed
         is_complete, summary = is_done(model_response)

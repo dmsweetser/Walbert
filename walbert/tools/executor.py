@@ -47,11 +47,9 @@ class ToolExecutor:
 
     DEFAULT_MAX_RESULT_LENGTH = 10000
 
-    def __init__(self, registry, max_result_length: int = DEFAULT_MAX_RESULT_LENGTH,
-                 output_dir: str = ""):
+    def __init__(self, registry, max_result_length: int = DEFAULT_MAX_RESULT_LENGTH):
         self.registry = registry
         self.max_result_length = max_result_length
-        self.output_dir = output_dir
 
     def execute(self, tool_name: str, params: Dict[str, str]) -> Dict[str, Any]:
         """Execute a tool by name with parameters.
@@ -111,14 +109,6 @@ class ToolExecutor:
                 result.summary += " (result truncated)"
 
             result_dict = result.to_dict()
-
-            # (Change #50) Write tool call audit file
-            if self.output_dir:
-                try:
-                    from walbert.status_file import write_tool_call_file
-                    write_tool_call_file(self.output_dir, 0, tool_name, params, result_dict)
-                except Exception:
-                    pass  # Non-critical
 
             return result_dict
         except (SecurityError, ToolError) as e:

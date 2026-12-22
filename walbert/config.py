@@ -41,7 +41,7 @@ class Config:
     python_execution_timeout: int = 60
     bash_execution_timeout: int = 60
     autonomous_operation_timeout: int = 600
-    conversation_log_dir: str = "instance/conversations"
+    conversation_log_dir: str = "instance"
     walbert_port: int = 8091
     udp_port: int = 9999
     be_presbyterian: bool = True

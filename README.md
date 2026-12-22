@@ -100,7 +100,7 @@ The agent parses **all** tool calls from a single LLM response and executes them
 
 ### Autonomous Exploration
 
-When no user input is given, Walbert enters **idle exploration mode**, calling itself "No specific directive. Explore and act autonomously." It continuously loops, acting on the accumulated state context, until a user provides input or the global step limit is reached.
+When no user input is given, Walbert enters **idle exploration mode**, calling itself "No specific directive. Explore and act autonomously." It continuously loops, acting on the accumulated state context, until a user provides input.
 
 ### Global Safety Limits
 
@@ -250,7 +250,7 @@ Walbert/
 │   ├── state.py                     # State management, awareness blocks
 │   ├── llm_client.py                # LLM calls, scoring context trimmer
 │   ├── context_manager.py           # Token estimation, message scoring
-│   ├── status_file.py               # Audit trail, status monitoring
+│   ├── status_file.py               # Real-time status monitoring (status.json)
 │   ├── comms.py                     # Peer-to-peer TCP communication
 │   ├── model_config.py              # Model configuration dataclass
 │   ├── models/
@@ -267,9 +267,11 @@ Walbert/
 │       └── manager.py               # SQLite wrapper
 ├── instance/
 │   ├── config.json                  # Runtime configuration
-│   ├── conversations/               # Session data
-│   ├── walbert.log                  # Execution log
-│   └── models/                      # Model files
+│   ├── state/                     # Agent state files
+│   ├── status.json                # Real-time agent status
+│   ├── 0001.json … 0241.json      # Step records
+│   ├── walbert.log                # Execution log
+│   └── models/                    # Model files
 ├── _install_macos.sh
 ├── _install_linux.sh
 ├── _install_android.sh
@@ -309,7 +311,7 @@ The `autonomous` section controls self-directed behavior:
 
 ## Audit Trail
 
-Every LLM call produces a JSON file in `instance/conversations/<session>/steps/NNNN.json`:
+Every LLM call produces a JSON file in `instance/NNNN.json`:
 
 ```json
 {
