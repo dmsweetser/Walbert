@@ -23,6 +23,7 @@ import threading
 import argparse
 import ipaddress
 import os
+from typing import Dict
 
 HANDSHAKE = "WALBERT_HANDSHAKE"
 HANDSHAKE_RESP = "WALBERT_CONFIRM"
@@ -144,6 +145,7 @@ class PeerListener:
         self.port = port
         self.running = False
         self.sock = None
+        self._next_seq: Dict[str, int] = {}  # per-peer sequencing
 
     def start(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -188,6 +190,32 @@ class PeerListener:
                 client.sendall((HANDSHAKE_RESP + "\n").encode())
                 return
 
+            # Check for sequenced message envelope
+            if raw.startswith("{"):
+                try:
+                    envelope = json.loads(raw)
+                    if "_walbert_seq" in envelope:
+                        seq = envelope.get("_walbert_seq", 0)
+                        message = envelope.get("message", raw)
+                        seq_num = self._next_seq.get(addr[0], 0)
+                        if seq == seq_num:
+                            self._next_seq[addr[0]] = seq_num + 1
+                            resp = {"status": "ok", "seq": seq, "next_expected": seq_num + 1}
+                            print(f"\n{CYAN}── peer message from {addr[0]} [seq={seq}] ──{RESET}")
+                            print(f"  {BOLD}{message[:200]}{RESET}")
+                            if len(message) > 200:
+                                print(f"  {DIM}... ({len(message)} chars total){RESET}")
+                        elif seq < seq_num:
+                            resp = {"status": "ok"}  # already processed
+                        else:
+                            resp = {"status": "pending", "processed_up_to": seq_num - 1, "waiting_for": seq_num, "received_seq": seq}
+                            print(f"\n{YELLOW}── seq gap from {addr[0]}: got {seq}, expected {seq_num} ──{RESET}")
+                        client.sendall((json.dumps(resp) + "\n").encode())
+                        return
+                except json.JSONDecodeError:
+                    pass
+
+            # Legacy: treat as unsequenced message
             msg = json.loads(raw) if raw.startswith("{") else {"type": "message", "content": raw}
             msg["from"] = addr[0]
             msg["timestamp"] = time.time()
