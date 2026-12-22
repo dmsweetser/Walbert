@@ -74,12 +74,25 @@ class AgentState:
 ## Machine Context
 {self._get_machine_details()}
 
+## Execution Model — SINGLE SHOT
+You operate in **single-shot mode**. Each time you receive a prompt:
+  - You get **ONE** LLM call to think and act.
+  - You output **ALL** tool calls you need in that single response.
+  - After execution, your response ends. You do NOT get another call.
+  - The NEXT time you receive a prompt, you will see your updated state
+    files and recent blocks — that is your continuity.
+
+**You must persist what you need to continue.** Use `update_*` tools
+to revise your state files (immediate_task, impediment, self_awareness,
+etc.) after each shot so the next shot has accurate context.
+
 ## Core Directives
 1. **Execution**: Address `## Latest User Input` directly. Take action using tools.
-2. **Autonomy**: After receiving input, review your state and act immediately. If no specific directive is given, explore the world around you as safely as you can.
+2. **Autonomy**: If no specific directive is given, explore the world around you as safely as you can.
 3. **Tool Calling**: You MUST use tool calls to take action. Never output prose, markdown, code blocks, or JSON.
 4. **Database**: When asked to create/store data, use `db_query` with INSERT. When asked to list/read, use SELECT. Always check the schema first.
-5. **Self-Revision**: You must use the `update_*` tools to revise your state files regularly so the next round has accurate context. Write concise, useful summaries. The next round will only see these state files, not the full history.
+5. **Self-Persistence**: After each shot, use `update_*` tools to revise your state. Your next shot only sees these files, not full history. Write concise, useful summaries.
+6. **Completeness**: In your single shot, make as much progress as possible. Output ALL tool calls you need. Do not save work for later unless you explicitly persist your plan via `update_immediate_task`.
 
 ## Tool Call Format
 Use flat JSON format for every tool call. Each tool call is a single JSON object.

@@ -264,9 +264,10 @@ def handle_commands(agent, user_input, input_queue):
 def run_autonomous_loop(agent, input_queue, interrupt_event):
     """Run the main autonomous loop with user input support.
 
-    The loop runs continuously in autonomous mode, checking for user
-    input from input.txt. If user input arrives, it processes it first,
-    then resumes autonomous operation.
+    Single-shot model:
+      - Each autonomous cycle is ONE shot: one LLM call, parse tools, execute tools.
+      - Between shots, the loop checks for user input.
+      - The agent persists state via files so continuity is maintained.
     """
     try:
         agent.start_conversation()
@@ -319,19 +320,14 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     agent.state.append_block("user_input", msg)
                     response = agent._generate_response(msg, interrupt_event)
                     print()
-                    # _generate_response already prints respond_to_user content
-                    # Only print raw model_response if it's actual prose (not tool blocks)
                     if response and not response.strip().startswith('['):
                         print(response)
-                    # After processing user input, briefly pause before autonomous
-                    # to avoid re-processing the same input immediately
                     time.sleep(1)
                     print(f"\n>>> ", end="", flush=True)
                     continue
 
                 # --- Waiting for user ---
                 if agent.waiting_for_user:
-                    # Check input.txt first (console writes here)
                     if user_input is not None:
                         if user_input == last_user_input:
                             print(f"\n>>> ", end="", flush=True)
@@ -344,7 +340,6 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                 print(response)
                             print(f"\n>>> ", end="", flush=True)
                     else:
-                        # Try input_queue (for exit command) with short timeout
                         if items is not None:
                             item = items
                             if len(item) >= 2:
@@ -369,8 +364,6 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                     print(response)
                                 print(f"\n>>> ", end="", flush=True)
                         else:
-                            # Block waiting for input_queue with short timeout
-                            # (console writes to input.txt which is checked next cycle)
                             try:
                                 item = input_queue.get(timeout=1)
                                 agent.waiting_for_user = False
@@ -395,12 +388,11 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                         print(response)
                                     print(f"\n>>> ", end="", flush=True)
                             except queue.Empty:
-                                # No queue item, loop back to check input.txt
                                 pass
 
                 else:
-                    # --- Autonomous mode: continuous loop ---
-                    # Check for user input FIRST — it takes priority over autonomous mode
+                    # --- Autonomous mode: single-shot each cycle ---
+                    # Check for user input FIRST — it takes priority
                     if user_input is not None and user_input != last_user_input:
                         last_user_input = user_input
                         agent._log_block_received("user_input", user_input)
@@ -412,7 +404,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                         print(f"\n>>> ", end="", flush=True)
                         continue
 
-                    # Also check input_queue for user_input messages during autonomous mode
+                    # Also check input_queue for user_input during autonomous mode
                     if items is not None:
                         item = items
                         if len(item) >= 2:
@@ -431,6 +423,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             print(f"\n>>> ", end="", flush=True)
                             continue
 
+                    # Process peer messages
                     if agent.comms is not None:
                         pending_msgs = agent.comms.get_pending_messages()
                         for msg in pending_msgs:
@@ -445,17 +438,14 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                     msg["peer_ip"]
                                 )
 
-                    # (Change #7) Idle exploration check
+                    # Single-shot autonomous cycle
                     if agent.config.autonomous and agent.config.autonomous.idle_exploration:
-                        # If no user input has been given, prompt for exploration
                         if last_user_input is None:
                             agent._generate_autonomous(
                                 "No specific directive. Explore and act autonomously.",
                                 interrupt_event
                             )
                         else:
-                            # (Change #3) Don't re-send user input every iteration
-                            # The state blocks already carry the task context
                             agent._generate_autonomous(
                                 last_user_input,
                                 interrupt_event
@@ -472,7 +462,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                 interrupt_event
                             )
 
-                    # Brief pause before next poll for user input
+                    # Pause before next poll for user input
                     time.sleep(agent.AUTONOMOUS_LOOP_DELAY)
 
             except KeyboardInterrupt:
@@ -494,7 +484,6 @@ Error: {str(e)}
                     time.sleep(agent.MODEL_RESTART_DELAY)
                     interrupt_event.clear()
 
-                # Don't crash the main loop on unexpected errors
                 time.sleep(5)
                 agent.waiting_for_user = False
 
