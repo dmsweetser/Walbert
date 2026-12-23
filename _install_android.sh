@@ -68,12 +68,9 @@ install_llamacpp() {
 download_model() {
   local dir="$MODEL_DIR/Gemma-4-E2B-it"
   mkdir -p "$dir"
-  local model_file="gemma-4-E2B-it-Q4_K_M.gguf"
-  local mmproj_file="mmproj-F16.gguf"
+  local model_file="gemma-4-E2B-it-UD-Q2_K_XL.gguf"
   local model_url="https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/$model_file"
-  local mmproj_url="https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/$mmproj_file"
   local model_path="$dir/$model_file"
-  local mmproj_path="$dir/$mmproj_file"
 
   if [[ -s "$model_path" ]]; then
     log "Model already present: $model_file"
@@ -84,17 +81,6 @@ download_model() {
       return 1
     fi
     log "Model downloaded: $(du -sh "$model_path" | cut -f1)"
-  fi
-
-  if [[ -s "$mmproj_path" ]]; then
-    log "mmproj already present: $mmproj_file"
-  else
-    log "Downloading $mmproj_file..."
-    if ! curl -fSL -C - ${CURL_EXTRA[@]+"${CURL_EXTRA[@]}"} -o "$mmproj_path" "$mmproj_url"; then
-      warn "mmproj download failed."
-      return 1
-    fi
-    log "mmproj downloaded: $(du -sh "$mmproj_path" | cut -f1)"
   fi
 }
 
@@ -130,7 +116,6 @@ config = {
             'cache_type_v': 'q4_0'
         }
     },
-    'mmproj_path': 'instance/models/Gemma-4-E2B-it/mmproj-F16.gguf',
     'llama_binary_path': 'instance/llama.cpp/llama-server',
     'server_port': $PORT,
     'server_startup_timeout': 600,
