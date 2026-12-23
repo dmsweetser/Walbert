@@ -430,6 +430,11 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             agent.logger.info(
                                 f"Processed peer message from {msg['peer_ip']}"
                             )
+                            # Update peer awareness with the message content
+                            agent.state.update_peer_awareness(
+                                msg['peer_ip'], 
+                                msg.get('message', json.dumps(msg))
+                            )
                             if msg["peer_ip"] in agent._pending_peer_responses:
                                 agent._pending_peer_responses.remove(
                                     msg["peer_ip"]

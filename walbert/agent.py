@@ -265,7 +265,7 @@ class WalbertAgent:
         peers = self.comms.get_peer_list() if self.comms is not None else []
         prompt = self.state.get_prompt(
             max_tokens=self.config.model_configs["model"].context_size,
-            user_input=None,
+            user_input=user_input,
             peers=peers,
             tools_enabled=True,
             tool_definitions=self.tools.to_prompt_format(
