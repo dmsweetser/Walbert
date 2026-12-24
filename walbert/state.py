@@ -36,6 +36,7 @@ class AgentState:
         self._immediate_task_path = os.path.join(self._state_dir, "immediate_task.txt")
         self._ultimate_task_path = os.path.join(self._state_dir, "ultimate_task.txt")
         self._impediment_path = os.path.join(self._state_dir, "impediment.txt")
+        self._pending_peer_responses_path = os.path.join(self._state_dir, "pending_peer_responses.json")
 
         # Track last-updated timestamps for staleness detection (Change #28)
         self._state_timestamps: Dict[str, float] = {}
@@ -268,14 +269,61 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         except Exception as e:
             logger.error(f"Error loading peer awareness: {e}")
             self._peer_awareness = {}
-            self._save_peer_awareness()
-
     def _save_peer_awareness(self):
         try:
             with open(self._peer_awareness_path, 'w') as f:
                 json.dump(self._peer_awareness, f)
         except Exception as e:
             logger.error(f"Error saving peer awareness: {e}")
+
+    def _load_pending_peer_responses(self):
+        try:
+            with open(self._pending_peer_responses_path, 'r') as f:
+                self._pending_peer_responses = set(json.load(f))
+        except FileNotFoundError:
+            self._pending_peer_responses = set()
+        except Exception as e:
+            logger.error(f"Error loading pending peer responses: {e}")
+            self._pending_peer_responses = set()
+
+    def _save_pending_peer_responses(self):
+        try:
+            with open(self._pending_peer_responses_path, 'w') as f:
+                json.dump(list(self._pending_peer_responses), f)
+        except Exception as e:
+            logger.error(f"Error saving pending peer responses: {e}")
+
+    def _load_pending_peer_responses(self):
+        try:
+            with open(self._pending_peer_responses_path, 'r') as f:
+                self._pending_peer_responses = set(json.load(f))
+        except FileNotFoundError:
+            self._pending_peer_responses = set()
+        except Exception as e:
+            logger.error(f"Error loading pending peer responses: {e}")
+            self._pending_peer_responses = set()
+
+    def _save_pending_peer_responses(self):
+        try:
+            with open(self._pending_peer_responses_path, 'w') as f:
+                json.dump(list(self._pending_peer_responses), f)
+        except Exception as e:
+            logger.error(f"Error saving pending peer responses: {e}")
+        try:
+            with open(self._pending_peer_responses_path, 'r') as f:
+                self._pending_peer_responses = set(json.load(f))
+        except FileNotFoundError:
+            self._pending_peer_responses = set()
+        except Exception as e:
+            logger.error(f"Error loading pending peer responses: {e}")
+            self._pending_peer_responses = set()
+
+    def _save_pending_peer_responses(self):
+        try:
+            with open(self._pending_peer_responses_path, 'w') as f:
+                json.dump(list(self._pending_peer_responses), f)
+        except Exception as e:
+            logger.error(f"Error saving pending peer responses: {e}")
 
     # --- Immediate Task ---
     def _load_immediate_task(self):
@@ -340,7 +388,6 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         except Exception as e:
             logger.error(f"Error saving impediment: {e}")
 
-    # --- Full State Load ---
     def _load_all(self):
         """Load all state components from their respective files."""
         self._load_system_prompt()
@@ -349,6 +396,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
         self._load_user_awareness()
         self._load_user_directive()
         self._load_peer_awareness()
+        self._load_pending_peer_responses()
         self._load_immediate_task()
         self._load_ultimate_task()
         self._load_impediment()
@@ -433,17 +481,16 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
     def set_pending_peer_responses(self, peers: set):
         """Set the set of peers we are waiting for responses from."""
         self._pending_peer_responses = peers
-
     def _sync_state(self):
         """Ensure in-memory state is synchronized and ready for prompt generation."""
         self._load_self_awareness()
         self._load_user_awareness()
         self._load_user_directive()
         self._load_peer_awareness()
+        self._load_pending_peer_responses()
         self._load_immediate_task()
         self._load_ultimate_task()
         self._load_impediment()
-
     def _get_machine_details(self) -> str:
         """Fetch basic details about the current machine."""
         details = []

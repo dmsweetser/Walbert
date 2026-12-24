@@ -379,6 +379,13 @@ class NetworkManager:
 
                 response = response_data.decode().strip()
                 logger.info(f"Received response from {peer_ip}:{target_port}: {response[:200]}")
+                
+                # Handle "pending" response automatically
+                if response.startswith('{"status": "pending"'):
+                    logger.info(f"Peer {peer_ip} returned pending. Retrying in {2**attempt}s...")
+                    time.sleep(2**attempt)
+                    continue
+
                 return response
 
             except Exception as e:
