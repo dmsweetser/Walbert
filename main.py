@@ -423,22 +423,42 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                     # Process peer messages
                     if agent.comms is not None:
                         pending_msgs = agent.comms.get_pending_messages()
-                        for msg in pending_msgs:
-                            agent.state.append_block(
-                                "peer_message_received", json.dumps(msg)
-                            )
-                            agent.logger.info(
-                                f"Processed peer message from {msg['peer_ip']}"
-                            )
-                            # Update peer awareness with the message content
-                            agent.state.update_peer_awareness(
-                                msg['peer_ip'], 
-                                msg.get('message', json.dumps(msg))
-                            )
-                            if msg["peer_ip"] in agent._pending_peer_responses:
-                                agent._pending_peer_responses.remove(
-                                    msg["peer_ip"]
+                        if pending_msgs:
+                            # Interrupt the agent to process peer messages immediately
+                            if interrupt_event:
+                                interrupt_event.set()
+
+                            for msg in pending_msgs:
+                                agent._log_block_received("peer_message_received", json.dumps(msg))
+                                agent.state.append_block(
+                                    "peer_message_received", json.dumps(msg)
                                 )
+                                agent.logger.info(
+                                    f"Processed peer message from {msg['peer_ip']}"
+                                )
+                                # Update peer awareness with the message content
+                                agent.state.update_peer_awareness(
+                                    msg['peer_ip'], 
+                                    msg.get('message', json.dumps(msg))
+                                )
+                                if msg["peer_ip"] in agent._pending_peer_responses:
+                                    agent._pending_peer_responses.remove(
+                                        msg["peer_ip"]
+                                    )
+                                
+                                # Inject peer message as a user-like input to trigger response
+                                peer_input = f"[PEER MESSAGE from {msg['peer_ip']}]: {msg.get('message', 'No content')}"
+                                agent._log_block_received("peer_input_injection", peer_input)
+                                agent.state.append_block("peer_input", peer_input)
+                                
+                                response = agent._generate_response(peer_input, interrupt_event)
+                                print()
+                                if response and not response.strip().startswith('['):
+                                    print(response)
+                                print(f"\n>>> ", end="", flush=True)
+                                
+                                # After processing one peer message, we break to allow the loop to re-poll
+                                break
 
                     # Single-shot autonomous cycle
                     if agent.config.autonomous and agent.config.autonomous.idle_exploration:
@@ -449,7 +469,7 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                             )
                         else:
                             agent._generate_autonomous(
-                                last_user_input,
+                                f"Continue acting on: {last_user_input}",
                                 interrupt_event
                             )
                     else:
@@ -463,7 +483,6 @@ def run_autonomous_loop(agent, input_queue, interrupt_event):
                                 "No specific directive. Explore and act autonomously.",
                                 interrupt_event
                             )
-
                     # Pause before next poll for user input
                     time.sleep(agent.AUTONOMOUS_LOOP_DELAY)
 
