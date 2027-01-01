@@ -61,7 +61,7 @@ REM Download model
 set "model_dir=%MODEL_DIR%\Ministral-3-3B-Instruct-2512"
 if not exist "%model_dir%" mkdir "%model_dir%"
 set "model_file=Ministral-3-3B-Instruct-2512-Q3_K_M.gguf"
-set "model_url=https://huggingface.co/mradermacher/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/%model_file%"
+set "model_url=https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/%model_file%"
 if exist "%model_dir%\%model_file%" (
     echo [walbert] Model already present.
 ) else (
