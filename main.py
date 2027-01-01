@@ -27,18 +27,10 @@ def load_config() -> Config:
         with open('instance/config.json', 'r') as f:
             config_data = json.load(f)
 
-        # 1. Load ModelConfig from nested structure
+        # 1. Load ModelConfig from nested structure (Ministral-3-3B defaults)
         model_data = config_data.get('model_configs', {}).get('model', {})
         model_configs = {
-            'model': ModelConfig(
-                model_path=model_data.get('model_path', ''),
-                context_size=model_data.get('context_size', 4096),
-                output_tokens=model_data.get('output_tokens', 8192),
-                temperature=model_data.get('temperature', 0.0),
-                top_p=model_data.get('top_p', 1.0),
-                top_k=model_data.get('top_k', 50),
-                min_p=model_data.get('min_p', 0.0)
-            )
+            'model': ModelConfig.from_dict(model_data)
         }
 
         # 2. Load main Config object, using defaults from Config class where possible
@@ -58,8 +50,8 @@ def load_config() -> Config:
             user_input_timeout=config_data.get('user_input_timeout', 60),
             database_path=config_data.get('database_path', 'instance/walbert.db'),
             llama_binary_path=config_data.get('llama_binary_path', 'llama-server'),
-            max_context_tokens=config_data.get("max_context_tokens", 32000),
-            max_output_tokens=config_data.get("max_output_tokens", 8192),
+            max_context_tokens=config_data.get("max_context_tokens", 8192),
+            max_output_tokens=config_data.get("max_output_tokens", 2048),
             max_tool_result_length=config_data.get('max_tool_result_length', 10000),
             custom_endpoint_url=config_data.get('custom_endpoint_url', ''),
             custom_api_key=config_data.get('custom_api_key', ''),

@@ -81,7 +81,7 @@ The parser handles real newlines inside JSON strings by sanitizing them to `\n` 
 
 ### Scoring-Based Context Trimming
 
-When the conversation exceeds `max_context_tokens` (default 32,000), messages are deterministically trimmed by importance:
+When the conversation exceeds `max_context_tokens` (default 8,192), messages are deterministically trimmed by importance:
 
 | Message Type | Score |
 |---|---|
@@ -107,7 +107,7 @@ When no user input is given, Walbert enters **idle exploration mode**, calling i
 | Limit | Default | Purpose |
 |---|---|---|
 | `max_steps_per_call` | 200 | Max tool calls per LLM cycle |
-| `max_context_tokens` | 32,000 | Context window budget |
+| `max_context_tokens` | 8,192 | Context window budget (one-shot, low-mem) |
 | `max_tool_result_length` | 10,000 | Per-result truncation |
 | Runaway threshold | 2,000 chars | Truncates prose responses |
 
@@ -140,7 +140,7 @@ The agent tracks tool call hashes `(tool_name, params)` across iterations. When 
 _install_windows.bat
 ```
 
-The installer downloads llama.cpp, the Gemma-4-E2B-it model (~2 GB), creates a Python virtual environment, and writes a default `config.json`.
+The installer downloads llama.cpp, the Ministral-3-3B-Instruct-2512 model (Q3_K_M quant), creates a Python virtual environment, and writes a default `config.json` with an 8k-token one-shot window.
 
 ### Run
 
@@ -151,29 +151,30 @@ python main.py
 
 ### Model Configuration
 
-The default model is **Gemma-4-E2B-it** (Q4_K_M quant, ~2 GB). Edit `instance/config.json` to change:
+The default model is **Ministral-3-3B-Instruct-2512** (Q3_K_M quant). Edit `instance/config.json` to change:
 
 ```json
 {
   "model_configs": {
     "model": {
-      "model_path": "instance/models/Gemma-4-E2B-it/gemma-4-E2B-it-Q4_K_M.gguf",
-      "context_size": 131072,
+      "model_path": "instance/models/Ministral-3-3B-Instruct-2512/Ministral-3-3B-Instruct-2512-Q3_K_M.gguf",
+      "context_size": 8192,
       "output_tokens": -1,
-      "temperature": 1.0,
+      "temperature": 0.10,
       "top_p": 0.95,
-      "top_k": 64,
-      "batch_size": 256,
-      "ubatch_size": 256,
+      "top_k": 40,
+      "min_p": 0.05,
+      "batch_size": 512,
+      "ubatch_size": 512,
       "cache_type_k": "q4_0",
       "cache_type_v": "q4_0"
     }
   },
-  "mmproj_path": "instance/models/Gemma-4-E2B-it/mmproj-F16.gguf"
+  "mmproj_path": ""
 }
 ```
 
-To use a different model, point `model_path` and `mmproj_path` to your `.gguf` files and adjust `context_size` and sampling params as needed.
+Walbert is designed as a one-shot agent with an 8k-token window for low-memory hardware. Continuity comes from persisted awareness state, not long context. To use a different model, point `model_path` to your `.gguf` file and adjust `context_size` and sampling params as needed.
 
 ## Console Commands
 
@@ -286,8 +287,8 @@ All configuration lives in `instance/config.json`. Key settings:
 
 | Setting | Default | Description |
 |---|---|---|
-| `max_context_tokens` | 32000 | Context window budget (0 = unlimited) |
-| `max_output_tokens` | 8192 | Max tokens per LLM response |
+| `max_context_tokens` | 8192 | Context window budget (one-shot, low-mem) |
+| `max_output_tokens` | 2048 | Max tokens per LLM response |
 | `max_tool_result_length` | 10000 | Per-result truncation limit |
 | `server_port` | 8090 | llama-server HTTP port |
 | `log_level` | INFO | Logging verbosity |

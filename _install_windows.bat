@@ -2,14 +2,14 @@
 REM ============================================================================
 REM Walbert - Windows Installer (x86_64)
 REM ============================================================================
-REM Downloads llama.cpp pre-built binaries and the Gemma-4-E2B-it model,
-REM creates a Python virtual environment, and installs Python dependencies.
+REM Downloads llama.cpp pre-built binaries and the Ministral-3-3B-Instruct-2512
+REM model, creates a Python virtual environment, and installs Python dependencies.
 REM Walbert manages the llama-server process at runtime.
 REM
-REM Model: Gemma-4-E2B-it (Unsloth Q4_K_M quant)
-REM Context: 131072 tokens | n_predict: -1 (unlimited)
-REM Temp: 1.0 | Top-p: 0.95 | Top-k: 64
-REM Batch: 256 | Ubatch: 256 | Cache: q4_0
+REM Model: Ministral-3-3B-Instruct-2512 (Q3_K_M quant)
+REM Context: 8192 tokens (one-shot, low-mem design) | n_predict: -1 (unlimited)
+REM Temp: 0.10 | Top-p: 0.95 | Top-k: 40 | Min-p: 0.05
+REM Batch: 512 | Ubatch: 512 | Cache: q4_0
 REM
 REM Usage:
 REM   _install_windows.bat              # download everything
@@ -24,7 +24,7 @@ set "VENV_DIR=%WORKDIR%venv"
 set "TAG=b13041"
 set "PORT=8090"
 
-echo [walbert] Downloading llama.cpp and Gemma-4-E2B-it model...
+echo [walbert] Downloading llama.cpp and Ministral-3-3B-Instruct-2512 model...
 
 REM Download llama.cpp
 if not exist "%LLAMACPP_DIR%\llama-server.exe" (
@@ -58,28 +58,16 @@ if not exist "%LLAMACPP_DIR%\llama-server.exe" (
 )
 
 REM Download model
-set "model_dir=%MODEL_DIR%\Gemma-4-E2B-it"
+set "model_dir=%MODEL_DIR%\Ministral-3-3B-Instruct-2512"
 if not exist "%model_dir%" mkdir "%model_dir%"
-set "model_file=gemma-4-E2B-it-Q4_K_M.gguf"
-set "model_url=https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/%model_file%"
+set "model_file=Ministral-3-3B-Instruct-2512-Q3_K_M.gguf"
+set "model_url=https://huggingface.co/mradermacher/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/%model_file%"
 if exist "%model_dir%\%model_file%" (
     echo [walbert] Model already present.
 ) else (
     echo [walbert] Downloading %model_file%...
     curl -fSL -C - -o "%model_dir%\%model_file%" "%model_url%" || (
         echo [warn] Model download failed
-    )
-)
-
-REM Download mmproj
-set "mmproj_file=mmproj-F16.gguf"
-set "mmproj_url=https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/%mmproj_file%"
-if exist "%model_dir%\%mmproj_file%" (
-    echo [walbert] mmproj already present.
-) else (
-    echo [walbert] Downloading %mmproj_file%...
-    curl -fSL -C - -o "%model_dir%\%mmproj_file%" "%mmproj_url%" || (
-        echo [warn] mmproj download failed
     )
 )
 
@@ -101,13 +89,17 @@ python -c "
 import json
 config = {
     'model_configs': {'model': {
-        'model_path': 'instance/models/Gemma-4-E2B-it/gemma-4-E2B-it-Q4_K_M.gguf',
-        'context_size': 131072, 'output_tokens': -1,
-        'temperature': 1.0, 'top_p': 0.95, 'top_k': 64, 'min_p': 0.0,
-        'batch_size': 256, 'ubatch_size': 256,
-        'cache_type_k': 'q4_0', 'cache_type_v': 'q4_0'
+        'model_path': 'instance/models/Ministral-3-3B-Instruct-2512/Ministral-3-3B-Instruct-2512-Q3_K_M.gguf',
+        'context_size': 8192, 'output_tokens': -1,
+        'temperature': 0.10, 'top_p': 0.95, 'top_k': 40, 'min_p': 0.05,
+        'batch_size': 512, 'ubatch_size': 512,
+        'cache_type_k': 'q4_0', 'cache_type_v': 'q4_0',
+        'repeat_penalty': 0.0, 'reasoning': 'off', 'reasoning_budget': 0,
+        'enable_thinking': False, 'flash_attn': 'on',
+        'model_name': 'ministral-3-3b-instruct-2512-q3_k_m',
+        'gpu_layers': 999, 'host': '127.0.0.1'
     }},
-    'mmproj_path': 'instance/models/Gemma-4-E2B-it/mmproj-F16.gguf',
+    'mmproj_path': '',
     'llama_binary_path': 'instance/llama.cpp/llama-server',
     'server_port': 8090, 'server_startup_timeout': 600,
     'log_level': 'INFO',
@@ -117,7 +109,7 @@ config = {
     'be_presbyterian': True, 'peer_communication_enabled': False,
     'user_input_timeout': 60,
     'database_path': 'instance/walbert.db',
-    'max_context_tokens': 32000, 'max_output_tokens': 8192,
+    'max_context_tokens': 8192, 'max_output_tokens': 2048,
     'max_tool_result_length': 10000,
     'custom_endpoint_url': '', 'custom_api_key': '',
     'custom_model_name': '', 'custom_verify_ssl': True,

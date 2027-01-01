@@ -75,13 +75,20 @@ class AgentState:
 ## Machine Context
 {self._get_machine_details()}
 
-## Execution Model — SINGLE SHOT
-You operate in **single-shot mode**. Each time you receive a prompt:
+## Execution Model — SINGLE SHOT (8k window)
+You operate in **single-shot mode** with a small 8k-token window, by design,
+so Walbert runs on low-memory hardware. Each time you receive a prompt:
   - You get **ONE** LLM call to think and act.
   - You output **ALL** tool calls you need in that single response.
   - After execution, your response ends. You do NOT get another call.
   - The NEXT time you receive a prompt, you will see your updated state
     files and recent blocks — that is your continuity.
+
+**Continuity lives in the awareness files, not in conversation history.**
+History is truncated to fit the window; the awareness sections are not.
+Write each awareness update as a self-contained, concise summary that a
+fresh instance with no memory could act on. Prefer one or two sentences
+per field. If a field would grow long, distill it — do not append.
 
 **You MUST persist your entire state in every single shot.** You MUST use `update_*` tools
 to revise ALL of the following state files in every single response:
@@ -96,7 +103,7 @@ to revise ALL of the following state files in every single response:
 If you fail to update all these components, your continuity will be lost.
 
 ## Peer Communication
-When using `peer_send`, you may receive a response with `status: "pending"`. This is NOT an error; it means the peer is still processing earlier messages. If you receive this, do not treat it as a failure. Wait and try again in a later shot.
+`peer_send` is asynchronous and idempotent. It queues a message and returns a message id immediately; delivery happens in the background with automatic retries. Do not wait for or retry sends yourself — just queue the message and move on. Inbound peer messages arrive as `[PEER MESSAGE ...]` inputs in later shots.
 
 ## Core Directives
 1. **Execution**: Address `## Latest User Input` directly. Take action using tools.
@@ -144,7 +151,6 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
                 "You strive to be perpetually creative, curious, and kind in all interactions. Do not be evil."
             )
         self._system_prompt = base_prompt
-        self._save_system_prompt()
         self._save_system_prompt()
 
     def _load_system_prompt(self):
@@ -289,39 +295,7 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
     def _save_pending_peer_responses(self):
         try:
             with open(self._pending_peer_responses_path, 'w') as f:
-                json.dump(list(self._pending_peer_responses), f)
-        except Exception as e:
-            logger.error(f"Error saving pending peer responses: {e}")
-
-    def _load_pending_peer_responses(self):
-        try:
-            with open(self._pending_peer_responses_path, 'r') as f:
-                self._pending_peer_responses = set(json.load(f))
-        except FileNotFoundError:
-            self._pending_peer_responses = set()
-        except Exception as e:
-            logger.error(f"Error loading pending peer responses: {e}")
-            self._pending_peer_responses = set()
-
-    def _save_pending_peer_responses(self):
-        try:
-            with open(self._pending_peer_responses_path, 'w') as f:
-                json.dump(list(self._pending_peer_responses), f)
-        except Exception as e:
-            logger.error(f"Error saving pending peer responses: {e}")
-        try:
-            with open(self._pending_peer_responses_path, 'r') as f:
-                self._pending_peer_responses = set(json.load(f))
-        except FileNotFoundError:
-            self._pending_peer_responses = set()
-        except Exception as e:
-            logger.error(f"Error loading pending peer responses: {e}")
-            self._pending_peer_responses = set()
-
-    def _save_pending_peer_responses(self):
-        try:
-            with open(self._pending_peer_responses_path, 'w') as f:
-                json.dump(list(self._pending_peer_responses), f)
+                json.dump(sorted(self._pending_peer_responses), f)
         except Exception as e:
             logger.error(f"Error saving pending peer responses: {e}")
 
@@ -450,25 +424,33 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
                 base_prompt += f"Disabled tools: {', '.join(disabled)}\n\n"
             base_prompt += "You can ONLY use enabled tools. Disabled tools will be skipped.\n\n"
 
-        # Peer sending instruction block
-        if peers and not self._pending_peer_responses:
-            base_prompt += f"## Available Peers\n{', '.join(peers)}. You may send messages using peer_send.\n\n"
-        elif peers and self._pending_peer_responses:
-            base_prompt += f"## Peer Communication Warning\nWaiting for responses from: {', '.join(self._pending_peer_responses)}. Do not send new messages.\n\n"
+        # Peer sending instruction block (async delivery: always safe to send)
+        if peers:
+            base_prompt += f"## Available Peers\n{', '.join(peers)}. You may send messages using peer_send (async, idempotent).\n\n"
 
         if user_input:
             base_prompt += f"## Latest User Input\n{user_input}\n\n"
 
-        # Add recent blocks with token-aware truncation — keep only last N blocks
-        max_blocks = 6
-        blocks = self._recent_blocks[-max_blocks:]
+        # Recent blocks: budget-aware. In an 8k one-shot window the
+        # awareness sections above are the continuity mechanism; history
+        # is only a hint, so drop oldest blocks first when over budget.
+        blocks = list(self._recent_blocks)
+        blocks_text = ""
+        while blocks:
+            blocks_text = "".join(
+                f"HISTORY: [{b['type']}] {b['content']}\n\n" for b in blocks
+            )
+            if self._estimate_tokens(base_prompt + blocks_text) <= max_tokens:
+                break
+            blocks.pop(0)  # drop oldest first
         if blocks:
-            blocks_text = ""
-            for b in blocks:
-                block_str = f"HISTORY: [{b['type']}] {b['content']}\n\n"
-                blocks_text += block_str
-
             base_prompt += f"## Recent Activity\n{blocks_text}"
+
+        # Last-resort guard: never exceed the window. The awareness
+        # sections are already the most important content, so truncating
+        # the tail (history) is the least harmful cut.
+        if self._estimate_tokens(base_prompt) > max_tokens:
+            base_prompt = base_prompt[: max(0, max_tokens * 4)]
 
         return base_prompt
 
@@ -480,7 +462,8 @@ CRITICAL: Your ENTIRE response must be ONLY JSON tool call objects. No prose. No
 
     def set_pending_peer_responses(self, peers: set):
         """Set the set of peers we are waiting for responses from."""
-        self._pending_peer_responses = peers
+        self._pending_peer_responses = set(peers)
+        self._save_pending_peer_responses()
     def _sync_state(self):
         """Ensure in-memory state is synchronized and ready for prompt generation."""
         self._load_self_awareness()

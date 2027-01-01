@@ -205,15 +205,23 @@ class WalbertAgent:
         self.audit_dir = os.path.join(self.logs_dir, "llm_audit")
         os.makedirs(self.audit_dir, exist_ok=True)
 
-        # LLM client with retry, jitter, context trimming
-        max_context = self.config.model_configs["model"].context_size
+        # LLM client with retry, jitter, context trimming.
+        # One-shot, low-mem design: the working window is the small
+        # max_context_tokens budget (8k), NOT the server's context_size.
+        # Continuity comes from persisted awareness state, so the client
+        # trims aggressively to keep each fresh prompt inside the window.
+        server_context = self.config.model_configs["model"].context_size
+        working_window = min(
+            getattr(self.config, "max_context_tokens", 8192) or 8192,
+            server_context or 8192,
+        )
         max_output = self.config.model_configs["model"].output_tokens
         if hasattr(self.config, 'custom_endpoint_url') and self.config.custom_endpoint_url:
             endpoint = self.config.custom_endpoint_url
         else:
             endpoint = f"http://127.0.0.1:{self.config.server_port}/v1/chat/completions"
         self.llm_client = LLMClient(
-            max_context_tokens=self.config.max_context_tokens,
+            max_context_tokens=working_window,
             max_output_tokens=max_output,
             max_tool_result_length=getattr(self.config, "max_tool_result_length", 10000),
             audit_dir=self.audit_dir,
@@ -263,8 +271,14 @@ class WalbertAgent:
         No autonomous hint — the system prompt handles that.
         """
         peers = self.comms.get_peer_list() if self.comms is not None else []
+        # One-shot design: assemble against the small working window, not
+        # the server's raw context_size. get_prompt truncates history to fit.
+        prompt_budget = min(
+            getattr(self.config, "max_context_tokens", 8192) or 8192,
+            self.config.model_configs["model"].context_size or 8192,
+        )
         prompt = self.state.get_prompt(
-            max_tokens=self.config.model_configs["model"].context_size,
+            max_tokens=prompt_budget,
             user_input=user_input,
             peers=peers,
             tools_enabled=True,

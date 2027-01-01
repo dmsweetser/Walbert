@@ -7,6 +7,10 @@ what it needs, when it needs it, across autonomous rounds.
 
 from walbert.tools.base import BaseTool, ToolResult
 
+# 8k one-shot window: awareness updates must stay short and self-contained
+# so a fresh system prompt can carry continuity without bloating context.
+_AWARENESS_MAX_CHARS = 600
+
 
 # ===================================================================
 # State update tools
@@ -32,6 +36,8 @@ class UpdateSelfAwarenessTool(BaseTool):
         content = params.get("content", "").strip()
         if not content:
             return ToolResult(False, "", error="Content is required", summary="Failed to update self-awareness")
+        if len(content) > _AWARENESS_MAX_CHARS:
+            return ToolResult(False, "", error=f"Content too long (>{_AWARENESS_MAX_CHARS} chars). Distill to 1-2 sentences so it fits the 8k window.", summary="Failed to update self-awareness")
         # Access via the tool executor's agent reference
         agent = getattr(self, '_agent', None)
         if agent and hasattr(agent, 'state'):
@@ -60,6 +66,8 @@ class UpdateUserAwarenessTool(BaseTool):
         content = params.get("content", "").strip()
         if not content:
             return ToolResult(False, "", error="Content is required", summary="Failed to update user awareness")
+        if len(content) > _AWARENESS_MAX_CHARS:
+            return ToolResult(False, "", error=f"Content too long (>{_AWARENESS_MAX_CHARS} chars). Distill to 1-2 sentences so it fits the 8k window.", summary="Failed to update user awareness")
         agent = getattr(self, '_agent', None)
         if agent and hasattr(agent, 'state'):
             agent.state.update_user_awareness(content)
@@ -87,6 +95,8 @@ class UpdateUserDirectiveTool(BaseTool):
         content = params.get("content", "").strip()
         if not content:
             return ToolResult(False, "", error="Content is required", summary="Failed to update user directive")
+        if len(content) > _AWARENESS_MAX_CHARS:
+            return ToolResult(False, "", error=f"Content too long (>{_AWARENESS_MAX_CHARS} chars). Distill to 1-2 sentences so it fits the 8k window.", summary="Failed to update user directive")
         agent = getattr(self, '_agent', None)
         if agent and hasattr(agent, 'state'):
             agent.state.update_user_directive(content)
@@ -114,6 +124,8 @@ class UpdateImmediateTaskTool(BaseTool):
         content = params.get("content", "").strip()
         if not content:
             return ToolResult(False, "", error="Content is required", summary="Failed to update immediate task")
+        if len(content) > _AWARENESS_MAX_CHARS:
+            return ToolResult(False, "", error=f"Content too long (>{_AWARENESS_MAX_CHARS} chars). Distill to 1-2 sentences so it fits the 8k window.", summary="Failed to update immediate task")
         agent = getattr(self, '_agent', None)
         if agent and hasattr(agent, 'state'):
             agent.state.update_immediate_task(content)
@@ -141,6 +153,8 @@ class UpdateUltimateTaskTool(BaseTool):
         content = params.get("content", "").strip()
         if not content:
             return ToolResult(False, "", error="Content is required", summary="Failed to update ultimate task")
+        if len(content) > _AWARENESS_MAX_CHARS:
+            return ToolResult(False, "", error=f"Content too long (>{_AWARENESS_MAX_CHARS} chars). Distill to 1-2 sentences so it fits the 8k window.", summary="Failed to update ultimate task")
         agent = getattr(self, '_agent', None)
         if agent and hasattr(agent, 'state'):
             agent.state.update_ultimate_task(content)
@@ -168,6 +182,8 @@ class UpdateImpedimentTool(BaseTool):
         content = params.get("content", "").strip()
         if not content:
             return ToolResult(False, "", error="Content is required — impediment cannot be empty", summary="Failed to update impediment")
+        if len(content) > _AWARENESS_MAX_CHARS:
+            return ToolResult(False, "", error=f"Content too long (>{_AWARENESS_MAX_CHARS} chars). Distill to 1-2 sentences so it fits the 8k window.", summary="Failed to update impediment")
         agent = getattr(self, '_agent', None)
         if agent and hasattr(agent, 'state'):
             agent.state.update_impediment(content)
@@ -203,6 +219,8 @@ class UpdatePeerAwarenessTool(BaseTool):
             return ToolResult(False, "", error="peer_ip is required", summary="Failed to update peer awareness")
         if not content:
             return ToolResult(False, "", error="Content is required", summary="Failed to update peer awareness")
+        if len(content) > _AWARENESS_MAX_CHARS:
+            return ToolResult(False, "", error=f"Content too long (>{_AWARENESS_MAX_CHARS} chars). Distill to 1-2 sentences so it fits the 8k window.", summary="Failed to update peer awareness")
         agent = getattr(self, '_agent', None)
         if agent and hasattr(agent, 'state'):
             agent.state.update_peer_awareness(peer_ip, content)

@@ -2,14 +2,14 @@
 # ============================================================================
 # Walbert — Android Installer (Termux / aarch64)
 # ============================================================================
-# Downloads pre-built llama.cpp release and the Gemma-4-E2B-it model,
-# creates a Python virtual environment, and installs Python dependencies.
+# Downloads pre-built llama.cpp release and the Ministral-3-3B-Instruct-2512
+# model, creates a Python virtual environment, and installs Python dependencies.
 # Walbert manages the llama-server process at runtime.
 #
-# Model: Gemma-4-E2B-it (Unsloth Q4_K_M quant)
-# Context: 131072 tokens | n_predict: -1 (unlimited)
-# Temp: 1.0 | Top-p: 0.95 | Top-k: 64
-# Batch: 256 | Ubatch: 256 | Cache: q4_0
+# Model: Ministral-3-3B-Instruct-2512 (Q3_K_M quant)
+# Context: 8192 tokens (one-shot, low-mem design) | n_predict: -1 (unlimited)
+# Temp: 0.10 | Top-p: 0.95 | Top-k: 40 | Min-p: 0.05
+# Batch: 512 | Ubatch: 512 | Cache: q4_0
 # GPU: Vulkan (if available), otherwise CPU
 #
 # Usage:
@@ -66,10 +66,10 @@ install_llamacpp() {
 }
 
 download_model() {
-  local dir="$MODEL_DIR/Gemma-4-E2B-it"
+  local dir="$MODEL_DIR/Ministral-3-3B-Instruct-2512"
   mkdir -p "$dir"
-  local model_file="gemma-4-E2B-it-UD-Q2_K_XL.gguf"
-  local model_url="https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/$model_file"
+  local model_file="Ministral-3-3B-Instruct-2512-Q3_K_M.gguf"
+  local model_url="https://huggingface.co/mradermacher/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/$model_file"
   local model_path="$dir/$model_file"
 
   if [[ -s "$model_path" ]]; then
@@ -103,17 +103,25 @@ import json
 config = {
     'model_configs': {
         'model': {
-            'model_path': 'instance/models/Gemma-4-E2B-it/gemma-4-E2B-it-Q4_K_M.gguf',
-            'context_size': 131072,
+            'model_path': 'instance/models/Ministral-3-3B-Instruct-2512/Ministral-3-3B-Instruct-2512-Q3_K_M.gguf',
+            'context_size': 8192,
             'output_tokens': -1,
-            'temperature': 1.0,
+            'temperature': 0.10,
             'top_p': 0.95,
-            'top_k': 64,
-            'min_p': 0.0,
-            'batch_size': 256,
-            'ubatch_size': 256,
+            'top_k': 40,
+            'min_p': 0.05,
+            'batch_size': 512,
+            'ubatch_size': 512,
             'cache_type_k': 'q4_0',
-            'cache_type_v': 'q4_0'
+            'cache_type_v': 'q4_0',
+            'repeat_penalty': 0.0,
+            'reasoning': 'off',
+            'reasoning_budget': 0,
+            'enable_thinking': False,
+            'flash_attn': 'on',
+            'model_name': 'ministral-3-3b-instruct-2512-q3_k_m',
+            'gpu_layers': 999,
+            'host': '127.0.0.1'
         }
     },
     'llama_binary_path': 'instance/llama.cpp/llama-server',
@@ -129,8 +137,8 @@ config = {
     'peer_communication_enabled': False,
     'user_input_timeout': 60,
     'database_path': 'instance/walbert.db',
-    'max_context_tokens': 32000,
-    'max_output_tokens': 8192,
+    'max_context_tokens': 8192,
+    'max_output_tokens': 2048,
     'max_tool_result_length': 10000,
     'custom_endpoint_url': '',
     'custom_api_key': '',
@@ -161,7 +169,7 @@ install_venv
 write_config
 log ""
 log "Installation complete."
-log "  Model: $MODEL_DIR/Gemma-4-E2B-it/gemma-4-E2B-it-Q4_K_M.gguf"
+log "  Model: $MODEL_DIR/Ministral-3-3B-Instruct-2512/Ministral-3-3B-Instruct-2512-Q3_K_M.gguf"
 log "  Server: $LLAMACPP_DIR/llama-server"
 log "  Python venv: $VENV_DIR"
 log ""

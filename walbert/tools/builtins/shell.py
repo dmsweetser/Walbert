@@ -124,7 +124,12 @@ class ShellScriptTool(BaseTool):
 
 class PeerSendTool(BaseTool):
     name = "peer_send"
-    description = "Send a message to a peer Walbert instance on the network."
+    description = (
+        "Send a message to a peer Walbert instance on the network. "
+        "Delivery is asynchronous and idempotent: the message is queued "
+        "and delivered in the background with retries. Returns a message "
+        "id immediately; check delivery status later if needed."
+    )
     parameters = {"peer_ip": "string", "message": "string"}
 
     def execute(self, params: dict) -> ToolResult:
@@ -132,13 +137,26 @@ class PeerSendTool(BaseTool):
         if comms is None:
             return ToolResult(False, "", error="Peer communication is not enabled.")
 
-        result = comms.send_to_peer(params["peer_ip"], params["message"])
-        if result is None:
-            return ToolResult(False, "", error=f"Failed to send message to {params['peer_ip']}")
+        peer_ip = (params.get("peer_ip") or "").strip()
+        message = params.get("message") or ""
+        if not peer_ip:
+            return ToolResult(False, "", error="Required parameter 'peer_ip' is missing or empty")
+        if not message:
+            return ToolResult(False, "", error="Required parameter 'message' is missing or empty")
+
+        try:
+            msg_id = comms.send_to_peer(peer_ip, message)
+        except Exception as e:
+            return ToolResult(False, "", error=f"Failed to queue message to {peer_ip}: {e}")
+
+        if not msg_id:
+            return ToolResult(False, "", error=f"Failed to queue message to {peer_ip}")
 
         return ToolResult(
-            True, f"Message sent to {params['peer_ip']}.\nResponse: {result}",
-            summary=f"Sent message to {params['peer_ip']}"
+            True,
+            f"Message queued for {peer_ip} (id: {msg_id}). Delivery is asynchronous; "
+            f"it will be retried automatically until acknowledged.",
+            summary=f"Queued message to {peer_ip} (id: {msg_id})"
         )
 
 

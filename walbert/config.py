@@ -50,8 +50,11 @@ class Config:
     database_path: str = "instance/walbert.db"
     llama_binary_path: str = "llama-server"
     # AI-Builder patterns: context management
-    max_context_tokens: int = 32000
-    max_output_tokens: int = 8192
+    # One-shot design on low-mem hardware: keep the working window small
+    # (8k tokens) and let persisted awareness state carry continuity
+    # between fresh system prompts.
+    max_context_tokens: int = 8192
+    max_output_tokens: int = 2048
     max_tool_result_length: int = 10000
     # AI-Builder patterns: LLM endpoint
     custom_endpoint_url: str = ""

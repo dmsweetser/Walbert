@@ -30,18 +30,26 @@ class LlamaServerManager:
         self.model_path = self.model_config.model_path if self.model_config else ''
         self.mmproj_path = config.mmproj_path or ''
         self.port = config.server_port
-        self.context_size = self.model_config.context_size if self.model_config else 32768
-        self.output_tokens = self.model_config.output_tokens if self.model_config else 16384
-        self.temperature = self.model_config.temperature if self.model_config else 0.7
-        self.top_p = self.model_config.top_p if self.model_config else 0.8
-        self.top_k = self.model_config.top_k if self.model_config else 20
-        self.min_p = self.model_config.min_p if self.model_config else 0.0
-        # E2B-specific tuning parameters (defaults for Gemma-4-E2B-it)
-        mc = self.model_config.__dict__ if hasattr(self.model_config, '__dict__') else self.model_config
-        self.batch_size = mc.get('batch_size', 256)
-        self.ubatch_size = mc.get('ubatch_size', 256)
-        self.cache_type_k = mc.get('cache_type_k', 'q4_0')
-        self.cache_type_v = mc.get('cache_type_v', 'q4_0')
+        self.context_size = self.model_config.context_size if self.model_config else 8192
+        self.output_tokens = self.model_config.output_tokens if self.model_config else -1
+        self.temperature = self.model_config.temperature if self.model_config else 0.10
+        self.top_p = self.model_config.top_p if self.model_config else 0.95
+        self.top_k = self.model_config.top_k if self.model_config else 40
+        self.min_p = self.model_config.min_p if self.model_config else 0.05
+        # Ministral-3-3B-Instruct-2512 tuning parameters
+        mc = self.model_config
+        self.batch_size = getattr(mc, 'batch_size', 512)
+        self.ubatch_size = getattr(mc, 'ubatch_size', 512)
+        self.cache_type_k = getattr(mc, 'cache_type_k', 'q4_0')
+        self.cache_type_v = getattr(mc, 'cache_type_v', 'q4_0')
+        self.repeat_penalty = getattr(mc, 'repeat_penalty', 0.0)
+        self.reasoning = getattr(mc, 'reasoning', 'off')
+        self.reasoning_budget = getattr(mc, 'reasoning_budget', 0)
+        self.enable_thinking = getattr(mc, 'enable_thinking', False)
+        self.flash_attn = getattr(mc, 'flash_attn', 'on')
+        self.model_name = getattr(mc, 'model_name', 'ministral-3-3b-instruct-2512-q3_k_m')
+        self.gpu_layers = getattr(mc, 'gpu_layers', 999)
+        self.host = getattr(mc, 'host', '127.0.0.1')
         self.server_proc = None
         self._lock = threading.Lock()
         self._started = False
@@ -73,21 +81,29 @@ class LlamaServerManager:
         cmd = [
             llama_server_path,
             "-m", self.model_path,
-            "-c", str(self.context_size),
-            "-ngl", "999",  # GPU layers
-            "--host", "127.0.0.1",
-            "--port", str(self.port),
-            "--log-disable",
+            "--alias", self.model_name,
             "--jinja",
-            "--flash-attn", "on",
-            "--batch-size", str(self.batch_size),
-            "--ubatch-size", str(self.ubatch_size),
+            "--reasoning-budget", str(self.reasoning_budget),
+            "--reasoning", str(self.reasoning),
+            "--chat-template-kwargs", json.dumps({"enable_thinking": self.enable_thinking}),
+            "--flash-attn", str(self.flash_attn),
+            "-c", str(self.context_size),
+            "-n", "-1",
             "--cache-type-k", str(self.cache_type_k),
             "--cache-type-v", str(self.cache_type_v),
+            "--batch-size", str(self.batch_size),
+            "--ubatch-size", str(self.ubatch_size),
             "--temp", str(self.temperature),
             "--top-p", str(self.top_p),
             "--top-k", str(self.top_k),
+            "--min-p", str(self.min_p),
+            "--host", self.host,
+            "--port", str(self.port),
+            "--n-gpu-layers", str(self.gpu_layers),
+            "--log-disable",
         ]
+        if self.repeat_penalty:
+            cmd.extend(["--repeat-penalty", str(self.repeat_penalty)])
 
         # Add mmproj for multimodal models
         if self.mmproj_path and os.path.isfile(self.mmproj_path):
@@ -161,15 +177,17 @@ class LlamaServerManager:
 
         model_config = self.model_config
         payload = {
-            "model": "default",
+            "model": self.model_name,
             "prompt": prompt,
-            "n_predict": model_config.output_tokens if model_config else 16384,
-            "temperature": model_config.temperature if model_config else 0.7,
-            "top_p": model_config.top_p if model_config else 0.8,
-            "top_k": model_config.top_k if model_config else 20,
-            "min_p": model_config.min_p if model_config else 0.0,
+            "n_predict": model_config.output_tokens if model_config else -1,
+            "temperature": model_config.temperature if model_config else 0.10,
+            "top_p": model_config.top_p if model_config else 0.95,
+            "top_k": model_config.top_k if model_config else 40,
+            "min_p": model_config.min_p if model_config else 0.05,
             "stream": True,
         }
+        if self.repeat_penalty:
+            payload["repeat_penalty"] = self.repeat_penalty
 
         url = f"http://127.0.0.1:{self.port}/completion"
         headers = {"Content-Type": "application/json"}
