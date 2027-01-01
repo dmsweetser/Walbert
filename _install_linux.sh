@@ -69,7 +69,7 @@ download_model() {
   local dir="$MODEL_DIR/Ministral-3-3B-Instruct-2512"
   mkdir -p "$dir"
   local model_file="Ministral-3-3B-Instruct-2512-Q3_K_M.gguf"
-  local model_url="hhttps://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/$model_file"
+  local model_url="https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/$model_file"
   local model_path="$dir/$model_file"
 
   if [[ -s "$model_path" ]]; then
