@@ -68,7 +68,7 @@ install_llamacpp() {
 download_model() {
   local dir="$MODEL_DIR/Ministral-3-3B-Instruct-2512"
   mkdir -p "$dir"
-  local model_file="Ministral-3-3B-Instruct-2512-Q3_K_M.gguf"
+  local model_file="Ministral-3-3B-Instruct-2512-UD-IQ1_S.gguf"
   local model_url="https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/$model_file"
   local model_path="$dir/$model_file"
 
@@ -103,7 +103,7 @@ import json
 config = {
     'model_configs': {
         'model': {
-            'model_path': 'instance/models/Ministral-3-3B-Instruct-2512/Ministral-3-3B-Instruct-2512-Q3_K_M.gguf',
+            'model_path': 'instance/models/Ministral-3-3B-Instruct-2512/Ministral-3-3B-Instruct-2512-UD-IQ1_S.gguf',
             'context_size': 8192,
             'output_tokens': -1,
             'temperature': 0.10,
@@ -119,7 +119,7 @@ config = {
             'reasoning_budget': 0,
             'enable_thinking': False,
             'flash_attn': 'on',
-            'model_name': 'ministral-3-3b-instruct-2512-q3_k_m',
+            'model_name': 'Ministral-3-3B-Instruct-2512-UD-IQ1_S',
             'gpu_layers': 999,
             'host': '127.0.0.1'
         }
